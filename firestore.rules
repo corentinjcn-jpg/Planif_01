@@ -1,0 +1,77 @@
+rules_version = '2';
+
+// À coller dans Firebase Console > Firestore Database > Règles > Publier.
+// Chaque utilisateur est « anonyme » mais a un identifiant unique (request.auth.uid).
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function signedIn() {
+      return request.auth != null;
+    }
+
+    // Suis-je membre de la soirée {pid} ?  (coûte 1 lecture par requête)
+    function isMember(pid) {
+      return signedIn() &&
+        request.auth.uid in get(/databases/$(database)/documents/parties/$(pid)).data.mids;
+    }
+
+    match /parties/{pid} {
+      // Je vois mes soirées + les soirées publiques (vis == 1).
+      allow get, list: if signedIn() &&
+        (resource.data.vis == 1 || request.auth.uid in resource.data.mids);
+
+      // Création : je dois être l'organisateur ET le premier membre.
+      allow create: if signedIn() &&
+        request.resource.data.o == request.auth.uid &&
+        request.auth.uid in request.resource.data.mids;
+
+      allow update: if signedIn() && (
+        // 1) un membre modifie la soirée (l'organisateur ne peut pas être changé)
+        (request.auth.uid in resource.data.mids &&
+         request.resource.data.o == resource.data.o)
+        ||
+        // 2) quelqu'un REJOINT : il s'ajoute lui-même, rien d'autre ne change
+        (request.resource.data.diff(resource.data).affectedKeys().hasOnly(['mids', 'mem']) &&
+         request.auth.uid in request.resource.data.mids &&
+         request.resource.data.mids.size() == resource.data.mids.size() + 1)
+      );
+
+      // Seul l'organisateur supprime la soirée.
+      allow delete: if signedIn() && resource.data.o == request.auth.uid;
+
+      // Messages : un fil = un dossier. Petits documents {u, x, at}.
+      match /threads/{tid}/m/{mid} {
+        allow read, delete: if isMember(pid);
+        allow create: if isMember(pid) &&
+          request.resource.data.u == request.auth.uid &&
+          request.resource.data.x is string &&
+          request.resource.data.x.size() <= 500;
+      }
+
+      // Photos : miniature + image complète (séparées pour économiser les lectures).
+      match /photos/{id} {
+        allow read: if isMember(pid);
+        allow create: if isMember(pid) && request.resource.data.u == request.auth.uid;
+        allow delete: if isMember(pid);
+      }
+      match /photoData/{id} {
+        allow read, create, delete: if isMember(pid);
+      }
+    }
+
+    // Annonce affichée au lancement de l'appli (meta/announcement) : lecture pour tous,
+    // écriture uniquement depuis la console Firebase.
+    match /meta/{doc} {
+      allow read: if true;
+      allow write: if false;
+    }
+
+    // Code d'invitation -> identifiant de soirée. On peut LIRE un code qu'on connaît,
+    // mais pas lister tous les codes.
+    match /codes/{code} {
+      allow get: if signedIn();
+      allow create: if signedIn() && request.resource.data.p is string;
+      allow delete: if signedIn();
+    }
+  }
+}

@@ -1,0 +1,389 @@
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:qr_flutter/qr_flutter.dart';
+import '../app_state.dart';
+import '../models.dart';
+import '../utils.dart';
+import '../theme/app_theme.dart';
+import '../widgets.dart';
+import 'member_profile.dart';
+
+class InfoTab extends StatelessWidget {
+  const InfoTab({super.key, required this.party});
+  final Party party;
+
+  @override
+  Widget build(BuildContext context) {
+    final me = appState.me.id;
+    final isAdmin = party.isAdmin(me);
+    final tt = Theme.of(context).textTheme;
+    final people = party.maxPeople == null
+        ? '${party.members.length} (illimité)'
+        : '${party.members.length} / ${party.maxPeople}';
+
+    return ListView(
+      padding: const EdgeInsets.all(16),
+      children: [
+        // --- Infos essentielles ---
+        Card(
+          child: Padding(
+            padding: const EdgeInsets.all(16),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                _line(Icons.event, fmtDate(party.date), tt.titleMedium),
+                _line(Icons.schedule, fmtTime(party.date), tt.titleMedium),
+                _line(Icons.people, '$people personne(s)', tt.titleMedium),
+                const SizedBox(height: 4),
+                _locationBlock(context, me, tt),
+              ],
+            ),
+          ),
+        ),
+
+        // --- Demandes d'adresse (admins) ---
+        if (isAdmin && party.locationRequests.isNotEmpty)
+          Card(
+            child: Padding(
+              padding: const EdgeInsets.all(12),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text('Demandes d\'adresse', style: tt.titleSmall),
+                  for (final id in party.locationRequests.toList())
+                    ListTile(
+                      dense: true,
+                      contentPadding: EdgeInsets.zero,
+                      title: Text(party.nameOf(id)),
+                      trailing: FilledButton.tonal(
+                        onPressed: () => appState.approveLocation(party, id),
+                        child: const Text('Afficher'),
+                      ),
+                    ),
+                ],
+              ),
+            ),
+          ),
+
+        // --- Invitation ---
+        Card(
+          child: Padding(
+            padding: const EdgeInsets.all(16),
+            child: Column(
+              children: [
+                Text('Inviter des amis', style: tt.titleSmall),
+                const SizedBox(height: 12),
+                QrImageView(
+                  data: 'soiree://join/${party.code}',
+                  size: 160,
+                  backgroundColor: Colors.white,
+                ),
+                const SizedBox(height: 8),
+                SelectableText('Code : ${party.code}', style: tt.titleMedium),
+                const SizedBox(height: 8),
+                Wrap(
+                  spacing: 8,
+                  children: [
+                    OutlinedButton.icon(
+                      icon: const Icon(Icons.copy),
+                      label: const Text('Copier le code'),
+                      onPressed: () {
+                        Clipboard.setData(ClipboardData(text: party.code));
+                        snack(context, 'Code copié');
+                      },
+                    ),
+                    OutlinedButton.icon(
+                      icon: const Icon(Icons.link),
+                      label: const Text('Copier le lien'),
+                      onPressed: () {
+                        Clipboard.setData(
+                            ClipboardData(text: 'soiree://join/${party.code}'));
+                        snack(context, 'Lien copié');
+                      },
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+        ),
+
+        // --- Note après la soirée ---
+        _RatingCard(party: party),
+
+        // --- Participants ---
+        Card(
+          child: Padding(
+            padding: const EdgeInsets.all(12),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text('Participants (${party.members.length})', style: tt.titleSmall),
+                for (final m in party.members) _memberTile(context, m),
+              ],
+            ),
+          ),
+        ),
+
+        // --- Panneau organisateur ---
+        if (isAdmin) _organizerPanel(context),
+
+        if (!party.isOrganizer(me))
+          Padding(
+            padding: const EdgeInsets.only(top: 8),
+            child: TextButton.icon(
+              icon: const Icon(Icons.exit_to_app),
+              label: const Text('Quitter la soirée'),
+              onPressed: () async {
+                if (await confirm(context, 'Quitter « ${party.name} » ?')) {
+                  appState.leave(party);
+                  if (context.mounted) Navigator.pop(context);
+                }
+              },
+            ),
+          ),
+      ],
+    );
+  }
+
+  Widget _line(IconData i, String t, TextStyle? s) => Padding(
+        padding: const EdgeInsets.symmetric(vertical: 3),
+        child: Row(children: [Icon(i, size: 20), const SizedBox(width: 10), Text(t, style: s)]),
+      );
+
+  Widget _locationBlock(BuildContext context, String me, TextTheme tt) {
+    if (party.canSeeLocation(me)) {
+      return _line(Icons.place, party.address.isEmpty ? 'Lieu à définir' : party.address,
+          tt.titleMedium);
+    }
+    final asked = party.locationRequests.contains(me);
+    return Row(
+      children: [
+        const Icon(Icons.lock_outline, size: 20),
+        const SizedBox(width: 10),
+        Expanded(child: Text('Lieu masqué', style: tt.titleMedium)),
+        FilledButton.tonal(
+          onPressed: asked
+              ? null
+              : () {
+                  appState.requestLocation(party);
+                  snack(context, 'Demande envoyée à l\'organisateur');
+                },
+          child: Text(asked ? 'Demande envoyée' : 'Demander l\'adresse'),
+        ),
+      ],
+    );
+  }
+
+  Widget _memberTile(BuildContext context, Member m) {
+    final me = appState.me.id;
+    final iAmOrganizer = party.isOrganizer(me);
+    final iAmAdmin = party.isAdmin(me);
+    final isOrg = party.isOrganizer(m.id);
+    final friend = appState.isFriend(m.id);
+    return ListTile(
+      dense: true,
+      contentPadding: EdgeInsets.zero,
+      onTap: () => showMemberProfile(context, party, m.id),
+      leading: CircleAvatar(radius: 16, child: Text(initials(m.shownName))),
+      title: Row(children: [
+        Flexible(
+            child: Text(m.id == me ? '${m.shownName} (toi)' : m.shownName,
+                overflow: TextOverflow.ellipsis)),
+        if (friend) ...[
+          const SizedBox(width: 6),
+          const Icon(Icons.people_alt_rounded, size: 15, color: AppColors.accentText),
+        ],
+      ]),
+      subtitle: isOrg ? const Text('Organisateur') : (m.isAdmin ? const Text('Admin') : null),
+      trailing: m.id == me
+          ? null
+          : Row(mainAxisSize: MainAxisSize.min, children: [
+              // ajout direct aux amis depuis la liste
+              if (!friend)
+                IconButton(
+                  tooltip: 'Ajouter aux amis',
+                  icon: const Icon(Icons.person_add_alt_1_rounded, size: 20),
+                  onPressed: () {
+                    appState.addFriend(m.id);
+                    snack(context, '${m.name} est maintenant dans tes amis.');
+                  },
+                ),
+              if (iAmAdmin && !isOrg) _adminMenu(context, m, iAmOrganizer),
+            ]),
+    );
+  }
+
+  Widget _adminMenu(BuildContext context, Member m, bool iAmOrganizer) {
+    return PopupMenuButton<String>(
+              onSelected: (v) async {
+                if (v == 'admin') appState.toggleAdmin(party, m);
+                if (v == 'kick' && await confirm(context, 'Retirer ${m.shownName} ?')) {
+                  appState.kick(party, m);
+                }
+              },
+              itemBuilder: (_) => [
+                if (iAmOrganizer)
+                  PopupMenuItem(
+                      value: 'admin',
+                      child: Text(m.isAdmin ? 'Retirer admin' : 'Nommer admin')),
+                const PopupMenuItem(value: 'kick', child: Text('Retirer de la soirée')),
+              ],
+            );
+  }
+
+  Widget _organizerPanel(BuildContext context) {
+    final tt = Theme.of(context).textTheme;
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(12),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text('Contrôle de l\'organisateur', style: tt.titleSmall),
+            SwitchListTile(
+              contentPadding: EdgeInsets.zero,
+              title: const Text('Soirée publique'),
+              value: party.visibility == PartyVisibility.public,
+              onChanged: (v) {
+                party.visibility = v ? PartyVisibility.public : PartyVisibility.private;
+                appState.updateParty();
+              },
+            ),
+            SwitchListTile(
+              contentPadding: EdgeInsets.zero,
+              title: const Text('Masquer l\'adresse'),
+              value: party.locationHidden,
+              onChanged: (v) {
+                party.locationHidden = v;
+                appState.updateParty();
+              },
+            ),
+            SwitchListTile(
+              contentPadding: EdgeInsets.zero,
+              title: const Text('Nombre de personnes illimité'),
+              value: party.maxPeople == null,
+              onChanged: (v) {
+                party.maxPeople = v ? null : (party.members.length < 2 ? 2 : party.members.length + 5);
+                appState.updateParty();
+              },
+            ),
+            if (party.maxPeople != null)
+              Slider(
+                value: party.maxPeople!.clamp(2, 100).toDouble(),
+                min: 2,
+                max: 100,
+                divisions: 98,
+                label: '${party.maxPeople} max',
+                onChanged: (v) {
+                  party.maxPeople = v.round();
+                  appState.updateParty();
+                },
+              ),
+            const Divider(),
+            PlaylistSettings(
+              mode: party.playlistMode,
+              threshold: party.thresholdVotes,
+              visible: party.playlistVisible,
+              onMode: (m) {
+                party.playlistMode = m;
+                appState.updateParty();
+              },
+              onThreshold: (t) {
+                party.thresholdVotes = t;
+                appState.updateParty();
+              },
+              onVisible: (v) {
+                party.playlistVisible = v;
+                appState.updateParty();
+              },
+            ),
+            if (party.isOrganizer(appState.me.id)) ...[
+              const Divider(),
+              Align(
+                alignment: Alignment.centerLeft,
+                child: TextButton.icon(
+                  style: TextButton.styleFrom(foregroundColor: Theme.of(context).colorScheme.error),
+                  icon: const Icon(Icons.delete_forever_outlined),
+                  label: const Text('Supprimer la soirée'),
+                  onPressed: () async {
+                    final ok = await confirm(
+                        context,
+                        'Supprimer « ${party.name} » pour tout le monde ?\n\n'
+                        'Les messages ET les photos de la soirée seront supprimés '
+                        'définitivement.');
+                    if (!ok || !context.mounted) return;
+                    final nav = Navigator.of(context);
+                    await appState.deleteParty(party);
+                    nav.pop();
+                  },
+                ),
+              ),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _RatingCard extends StatefulWidget {
+  const _RatingCard({required this.party});
+  final Party party;
+  @override
+  State<_RatingCard> createState() => _RatingCardState();
+}
+
+class _RatingCardState extends State<_RatingCard> {
+  int _stars = 0;
+  final _comment = TextEditingController();
+
+  @override
+  Widget build(BuildContext context) {
+    final party = widget.party;
+    final tt = Theme.of(context).textTheme;
+    final mine = party.ratings[appState.me.id];
+    final avg = party.averageRating;
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(12),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text('Note de la soirée', style: tt.titleSmall),
+            if (avg != null)
+              Text('Moyenne : ${avg.toStringAsFixed(1)}/5 (${party.ratings.length} avis)'),
+            const SizedBox(height: 6),
+            if (!party.isPast)
+              const Text('Tu pourras noter la soirée une fois terminée.')
+            else if (mine != null)
+              Text('Ta note : ${'⭐' * mine.stars}${mine.comment.isEmpty ? '' : '\n« ${mine.comment} »'}')
+            else ...[
+              Row(
+                children: [
+                  for (var i = 1; i <= 5; i++)
+                    IconButton(
+                      onPressed: () => setState(() => _stars = i),
+                      icon: Icon(i <= _stars ? Icons.star : Icons.star_border),
+                    ),
+                ],
+              ),
+              TextField(
+                controller: _comment,
+                decoration: const InputDecoration(
+                    hintText: 'Un avis (facultatif)', border: OutlineInputBorder()),
+              ),
+              const SizedBox(height: 8),
+              FilledButton(
+                onPressed: _stars == 0
+                    ? null
+                    : () => appState.rate(party, _stars, _comment.text.trim()),
+                child: const Text('Envoyer ma note'),
+              ),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+}

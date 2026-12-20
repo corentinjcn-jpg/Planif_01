@@ -1,0 +1,138 @@
+import 'package:flutter/foundation.dart';
+import 'package:flutter/material.dart';
+import 'app_state.dart';
+import 'cloud/cloud.dart';
+import 'announcements.dart';
+import 'config.dart';
+import 'notifications.dart';
+import 'screens/home_screen.dart';
+import 'theme/app_theme.dart';
+import 'theme/motion.dart';
+import 'widgets.dart';
+
+Future<void> main() async {
+  WidgetsFlutterBinding.ensureInitialized();
+  appState.loadFriends();
+  if (kUseFirebase) {
+    try {
+      await initFirebase();
+      appState.listenAuth();
+    } catch (e) {
+      // Pas de réseau / Firebase mal configuré : l'appli démarre quand même en mode local.
+      debugPrint('Firebase indisponible : $e');
+    }
+  }
+  if (kEnableNotifications) {
+    try {
+      await notifications.init();
+    } catch (e) {
+      debugPrint('Notifications indisponibles : $e');
+    }
+  }
+  runApp(const PlanifApp());
+}
+
+class PlanifApp extends StatelessWidget {
+  const PlanifApp({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    return MaterialApp(
+      title: 'Planif',
+      debugShowCheckedModeBanner: false,
+      theme: buildAppTheme(),
+      themeMode: ThemeMode.dark,
+      darkTheme: buildAppTheme(),
+      builder: (context, child) => AppBackground(child: child ?? const SizedBox()),
+      home: const _Gate(),
+    );
+  }
+}
+
+/// Petit écran d'ouverture (logo + nom) puis fondu vers l'accueil.
+class _Gate extends StatefulWidget {
+  const _Gate();
+  @override
+  State<_Gate> createState() => _GateState();
+}
+
+class _GateState extends State<_Gate> {
+  bool _done = false;
+
+  @override
+  void initState() {
+    super.initState();
+    Future.delayed(const Duration(milliseconds: 1700), () async {
+      if (!mounted) return;
+      setState(() => _done = true);
+      // Première ouverture en mode Firebase : on demande le prénom (affiché dans le chat).
+      if (appState.needsName) {
+        await Future<void>.delayed(const Duration(milliseconds: 700));
+        if (!mounted) return;
+        final n = await promptText(context, 'Comment t\'appelles-tu ?',
+            hint: 'Ton prénom, visible par tes amis');
+        if (n != null && n.isNotEmpty) appState.setMyName(n);
+      }
+      // Bulle d'information (mises à jour, changements, infos) : une fois par annonce.
+      if (!mounted) return;
+      await maybeShowAnnouncement(context);
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return FadeThroughSwitcher(
+      stateKey: _done,
+      duration: const Duration(milliseconds: 700),
+      child: _done ? const HomeScreen() : const _Splash(),
+    );
+  }
+}
+
+class _Splash extends StatelessWidget {
+  const _Splash();
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      body: Center(
+        child: TweenAnimationBuilder<double>(
+          tween: Tween(begin: 0, end: 1),
+          duration: const Duration(milliseconds: 900),
+          curve: Curves.easeOutCubic,
+          builder: (context, v, _) => Opacity(
+            opacity: v,
+            child: Transform.scale(
+              scale: 0.85 + 0.15 * v,
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Container(
+                    width: 132,
+                    height: 132,
+                    clipBehavior: Clip.antiAlias,
+                    decoration: BoxDecoration(
+                      color: Colors.white,
+                      borderRadius: BorderRadius.circular(32),
+                      boxShadow: [
+                        BoxShadow(
+                            color: AppColors.accent.withValues(alpha: 0.4),
+                            blurRadius: 40,
+                            spreadRadius: 2),
+                      ],
+                    ),
+                    child: Image.asset('assets/logo.png', fit: BoxFit.cover),
+                  ),
+                  const SizedBox(height: 24),
+                  Text('Planif',
+                      style: Theme.of(context).textTheme.headlineMedium?.copyWith(
+                          fontWeight: FontWeight.w800, letterSpacing: 1.5)),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
