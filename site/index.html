@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Planif – Télécharger</title>
+<link rel="icon" href="logo.png">
+<style>
+  :root { --red:#e0123f; --red-dark:#a80c2e; --black:#0b0b0d; --card:#17101a; --text:#fff; --muted:#a8a0ab; }
+  * { box-sizing:border-box; }
+  body { margin:0; min-height:100vh; display:flex; align-items:center; justify-content:center; padding:16px;
+         background:radial-gradient(circle at 50% 0%, #2a0510 0%, var(--black) 60%); color:var(--text);
+         font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif; }
+  main { width:100%; max-width:420px; text-align:center; background:var(--card); border:1px solid #3a1a24;
+         border-radius:28px; padding:36px 24px; box-shadow:0 20px 60px rgba(224,18,63,.18); }
+  img { width:96px; height:96px; border-radius:24px; background:#fff; object-fit:cover; }
+  h1 { margin:18px 0 6px; font-size:2rem; letter-spacing:.5px; }
+  p { margin:0 0 24px; color:var(--muted); line-height:1.5; }
+  a.btn { display:block; padding:16px; border-radius:16px; background:var(--red); color:#fff; font-weight:700;
+          font-size:1.1rem; text-decoration:none; }
+  a.btn:hover, a.btn:focus { background:var(--red-dark); }
+  small { display:block; margin-top:18px; color:var(--muted); font-size:.8rem; line-height:1.5; }
+</style>
+</head>
+<body>
+<main>
+  <img src="logo.png" alt="Logo Planif">
+  <h1>Planif</h1>
+  <p>Organise tes soirées avec tes amis : invitations, chat, playlist, courses et photos.</p>
+  <a class="btn" id="dl" href="#">Télécharger pour Android</a>
+  <small>Ouvre le fichier téléchargé et autorise l'installation d'applis inconnues si Android te le demande.
+  Android peut afficher un avertissement : choisis « Installer quand même ».</small>
+</main>
+<script>
+  // Lien de l'APK. Sur GitHub Pages (https://compte.github.io/depot/) il se déduit tout seul.
+  // Ailleurs, remplace la valeur de MANUAL_URL.
+  var MANUAL_URL = "";
+  var url = MANUAL_URL;
+  var m = location.hostname.match(/^(.+)\.github\.io$/);
+  if (!url && m) {
+    var repo = location.pathname.split("/").filter(Boolean)[0] || "";
+    url = "https://github.com/" + m[1] + "/" + repo + "/releases/latest/download/planif.apk";
+  }
+  var a = document.getElementById("dl");
+  if (url) a.href = url;
+  else a.addEventListener("click", function (e) { e.preventDefault(); alert("Lien de l'APK non configuré (voir site/index.html)."); });
+</script>
+</body>
+</html>
