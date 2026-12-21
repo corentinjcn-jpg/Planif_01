@@ -1,0 +1,54 @@
+{
+  "project_info": {
+    "project_number": "552843458832",
+    "project_id": "planif-806ff",
+    "storage_bucket": "planif-806ff.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:552843458832:android:142665dd73439be6234d95",
+        "android_client_info": {
+          "package_name": "com.example.soiree_app"
+        }
+      },
+      "oauth_client": [
+        {
+          "client_id": "552843458832-pu0n47m3skd8sru5fchcolgrlngf39u5.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "com.example.soiree_app",
+            "certificate_hash": "2621ac0fec830542a3e686e427cfd295d9e569de"
+          }
+        },
+        {
+          "client_id": "552843458832-t75vl315ls5ta6hk7gg1g4kiqgq8q4p6.apps.googleusercontent.com",
+          "client_type": 3
+        }
+      ],
+      "api_key": [
+        {
+          "current_key": "AIzaSyCUBwbcbyoql9oMiziV21OML9iewSjjL1k"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": [
+            {
+              "client_id": "552843458832-t75vl315ls5ta6hk7gg1g4kiqgq8q4p6.apps.googleusercontent.com",
+              "client_type": 3
+            },
+            {
+              "client_id": "552843458832-oi0ubp9cf3djbveaur27vrufs83jaj09.apps.googleusercontent.com",
+              "client_type": 2,
+              "ios_info": {
+                "bundle_id": "com.example.soireeApp"
+              }
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
