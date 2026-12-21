@@ -177,7 +177,7 @@ class _ChatTabState extends State<ChatTab> {
           final m = msgs[i];
           final mine = m.authorId == appState.me.id;
           final friend = appState.isFriend(m.authorId);
-          final bubbleColor = mine ? AppColors.accent : const Color(0xFF241A27);
+          final bubbleColor = mine ? Theme.of(context).colorScheme.primary : const Color(0xFF241A27);
           return Align(
             alignment: mine ? Alignment.centerRight : Alignment.centerLeft,
             child: Container(
@@ -216,14 +216,14 @@ class _ChatTabState extends State<ChatTab> {
                                 style: tt.titleSmall?.copyWith(
                                     fontSize: 15,
                                     fontWeight: FontWeight.w800,
-                                    color: AppColors.accentText),
+                                    color: Theme.of(context).colorScheme.tertiary),
                               ),
                             ),
                             const SizedBox(width: 3),
                             Icon(
                               friend ? Icons.chevron_right_rounded : Icons.add_rounded,
                               size: friend ? 15 : 17,
-                              color: AppColors.accentText,
+                              color: Theme.of(context).colorScheme.tertiary,
                             ),
                           ],
                         ),

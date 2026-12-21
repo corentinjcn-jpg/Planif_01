@@ -2,12 +2,14 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import '../app_state.dart';
 import '../config.dart';
+import '../invite.dart';
 import '../models.dart';
 import '../theme/app_theme.dart';
 import '../theme/motion.dart';
 import '../widgets.dart';
 import 'create_party_screen.dart';
 import 'party_screen.dart';
+import 'scan_screen.dart';
 
 /// Onglet « Rejoindre » (loupe) : code ou lien d'invitation, puis la liste
 /// des soirées publiques que tout le monde peut rejoindre.
@@ -37,17 +39,21 @@ class _JoinViewState extends State<JoinView> {
     });
   }
 
-  Future<void> _join() async {
+  /// Le code vient du champ, ou d'un QR code scanné ([raw]).
+  Future<void> _join([String? raw]) async {
+    final text = raw ?? _c.text;
     if (!await requireSignIn(context) || !mounted) return;
-    final err = kUseFirebase
-        ? await appState.joinByCodeRemote(_c.text)
-        : appState.joinByCode(_c.text);
+    // un lien collé (https://…/join/CODE) est reconnu comme un code
+    final uri = Uri.tryParse(text.trim());
+    final code = (uri != null ? inviteCodeFromUri(uri) : null) ??
+        text.trim().split('/').last.toUpperCase();
+    final err = kUseFirebase ? await appState.joinByCodeRemote(code) : appState.joinByCode(code);
     if (!mounted) return;
     if (err != null) {
       setState(() => _error = err);
+      if (raw != null) snack(context, err);
       return;
     }
-    final code = _c.text.trim().split('/').last.toUpperCase();
     final party = appState.parties.firstWhere((p) => p.code == code);
     _c.clear();
     setState(() => _error = null);
@@ -149,8 +155,11 @@ class _JoinViewState extends State<JoinView> {
         SizedBox(
           width: double.infinity,
           child: OutlinedButton.icon(
-            onPressed: () => snack(context,
-                'Scan de QR code : à brancher plus tard (package mobile_scanner).'),
+            onPressed: () async {
+              final code = await Navigator.push<String>(
+                  context, MaterialPageRoute(builder: (_) => const ScanScreen()));
+              if (code != null && mounted) await _join(code);
+            },
             icon: const Icon(Icons.qr_code_scanner),
             label: const Text('Scanner un QR code'),
           ),

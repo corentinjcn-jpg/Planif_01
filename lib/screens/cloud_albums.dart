@@ -150,13 +150,43 @@ Future<void> addPhotos(BuildContext context, Party party) async {
     snack(context, 'Limite de $kMaxPhotosPerParty photos atteinte pour cette soirée.');
     return;
   }
+  final source = await showModalBottomSheet<ImageSource>(
+    context: context,
+    builder: (ctx) => SafeArea(
+      child: Column(mainAxisSize: MainAxisSize.min, children: [
+        ListTile(
+          leading: const Icon(Icons.photo_library_outlined),
+          title: const Text('Choisir des photos'),
+          onTap: () => Navigator.pop(ctx, ImageSource.gallery),
+        ),
+        ListTile(
+          leading: const Icon(Icons.photo_camera_outlined),
+          title: const Text('Prendre une photo'),
+          onTap: () => Navigator.pop(ctx, ImageSource.camera),
+        ),
+        const SizedBox(height: 8),
+      ]),
+    ),
+  );
+  if (source == null || !context.mounted) return;
   final picker = ImagePicker();
   // Le sélecteur réduit déjà les images (taille + qualité) avant de nous les rendre.
-  final picked = await picker.pickMultiImage(
-    maxWidth: kPhotoMaxSide,
-    maxHeight: kPhotoMaxSide,
-    imageQuality: kPhotoQuality,
-  );
+  final List<XFile> picked;
+  if (source == ImageSource.camera) {
+    final one = await picker.pickImage(
+      source: ImageSource.camera,
+      maxWidth: kPhotoMaxSide,
+      maxHeight: kPhotoMaxSide,
+      imageQuality: kPhotoQuality,
+    );
+    picked = one == null ? <XFile>[] : [one];
+  } else {
+    picked = await picker.pickMultiImage(
+      maxWidth: kPhotoMaxSide,
+      maxHeight: kPhotoMaxSide,
+      imageQuality: kPhotoQuality,
+    );
+  }
   if (picked.isEmpty || !context.mounted) return;
   final files = picked.take(room).toList();
   if (picked.length > room) {

@@ -32,6 +32,7 @@ class _ExportSheet extends StatefulWidget {
 class _ExportSheetState extends State<_ExportSheet> {
   bool _busy = false;
   String? _error;
+  String? _link; // dernier lien Soundiiz (pour le copier à la main)
 
   Future<void> _soundiiz() async {
     setState(() {
@@ -40,10 +41,21 @@ class _ExportSheetState extends State<_ExportSheet> {
     });
     try {
       final link = await createSoundiizLink(widget.party.name, widget.tracks);
-      final ok = await launchUrl(Uri.parse(link), mode: LaunchMode.externalApplication);
+      _link = link;
+      // Sur téléphone, un lien ouvert « hors de l'appli » peut être capté par l'appli Deezer / Spotify
+      // (page blanche « La page ne s'est pas chargée »). On l'ouvre donc d'abord dans une fenêtre
+      // de navigateur intégrée (Chrome Custom Tab), qui garde toute la connexion dans le navigateur.
+      final uri = Uri.parse(link);
+      var ok = false;
+      try {
+        ok = await launchUrl(uri, mode: LaunchMode.inAppBrowserView);
+      } catch (_) {
+        ok = false;
+      }
+      if (!ok) ok = await launchUrl(uri, mode: LaunchMode.externalApplication);
       if (!mounted) return;
       if (ok) {
-        Navigator.pop(context);
+        setState(() => _busy = false);
       } else {
         // Navigateur introuvable : on copie le lien pour le coller soi-même.
         await Clipboard.setData(ClipboardData(text: link));
@@ -111,6 +123,23 @@ class _ExportSheetState extends State<_ExportSheet> {
               '${tooMany ? '\nSeuls les $soundiizMaxTracks premiers titres seront envoyés.' : ''}',
               style: tt.bodySmall?.copyWith(color: AppColors.muted),
             ),
+            if (_link != null) ...[
+              const SizedBox(height: 10),
+              Text(
+                  'Si une appli (Deezer…) s\'ouvre à la place du navigateur ou affiche une page vide, '
+                  'copie le lien et colle-le dans Chrome.',
+                  style: tt.bodySmall?.copyWith(color: AppColors.muted)),
+              const SizedBox(height: 8),
+              OutlinedButton.icon(
+                onPressed: () {
+                  Clipboard.setData(ClipboardData(text: _link!));
+                  snack(context, 'Lien Soundiiz copié');
+                },
+                icon: const Icon(Icons.link_rounded, size: 18),
+                label: const Text('Copier le lien Soundiiz'),
+                style: OutlinedButton.styleFrom(minimumSize: const Size.fromHeight(48)),
+              ),
+            ],
             if (_error != null) ...[
               const SizedBox(height: 10),
               Row(crossAxisAlignment: CrossAxisAlignment.start, children: [

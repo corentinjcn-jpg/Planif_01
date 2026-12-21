@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:qr_flutter/qr_flutter.dart';
 import '../app_state.dart';
+import '../cloud/cloud.dart';
+import '../invite.dart';
 import '../models.dart';
 import '../utils.dart';
 import '../theme/app_theme.dart';
@@ -11,6 +13,62 @@ import 'member_profile.dart';
 class InfoTab extends StatelessWidget {
   const InfoTab({super.key, required this.party});
   final Party party;
+
+  /// Choisir des amis à inviter : ils reçoivent l'invitation dans leurs notifications.
+  void _inviteFriends(BuildContext context) {
+    final sent = <String>{};
+    showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      builder: (ctx) => SafeArea(
+        child: StatefulBuilder(
+          builder: (ctx, setSt) {
+            final friends = appState.friendsList
+                .where((f) => !party.isMember(f.id))
+                .toList();
+            return ConstrainedBox(
+              constraints: BoxConstraints(maxHeight: MediaQuery.of(ctx).size.height * 0.6),
+              child: Column(mainAxisSize: MainAxisSize.min, children: [
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(24, 0, 24, 8),
+                  child: Align(
+                    alignment: Alignment.centerLeft,
+                    child: Text('Inviter à « ${party.name} »',
+                        style: Theme.of(ctx).textTheme.titleLarge),
+                  ),
+                ),
+                if (friends.isEmpty)
+                  const Padding(
+                    padding: EdgeInsets.all(24),
+                    child: Text('Tous tes amis sont déjà dans cette soirée.'),
+                  )
+                else
+                  Flexible(
+                    child: ListView(shrinkWrap: true, children: [
+                      for (final f in friends)
+                        ListTile(
+                          leading: UserAvatar(id: f.id, name: f.name, radius: 18),
+                          title: Text(f.name),
+                          trailing: sent.contains(f.id)
+                              ? const Icon(Icons.check_rounded)
+                              : FilledButton.tonal(
+                                  onPressed: () {
+                                    appState.sendInvite(f.id, party);
+                                    setSt(() => sent.add(f.id));
+                                  },
+                                  child: const Text('Inviter'),
+                                ),
+                        ),
+                    ]),
+                  ),
+                const SizedBox(height: 8),
+              ]),
+            );
+          },
+        ),
+      ),
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -74,7 +132,8 @@ class InfoTab extends StatelessWidget {
                 Text('Inviter des amis', style: tt.titleSmall),
                 const SizedBox(height: 12),
                 QrImageView(
-                  data: 'soiree://join/${party.code}',
+                  // vrai lien https : un appareil photo ou WhatsApp l'ouvre, et l'appli rejoint la soirée
+                  data: inviteLink(party.code),
                   size: 160,
                   backgroundColor: Colors.white,
                 ),
@@ -92,12 +151,20 @@ class InfoTab extends StatelessWidget {
                         snack(context, 'Code copié');
                       },
                     ),
+                    if (cloud != null && appState.friendsList.isNotEmpty)
+                      OutlinedButton.icon(
+                        icon: const Icon(Icons.person_add_alt_1_outlined),
+                        label: const Text('Inviter un ami'),
+                        onPressed: () => _inviteFriends(context),
+                      ),
                     OutlinedButton.icon(
                       icon: const Icon(Icons.link),
                       label: const Text('Copier le lien'),
                       onPressed: () {
-                        Clipboard.setData(
-                            ClipboardData(text: 'soiree://join/${party.code}'));
+                        // lien https cliquable (WhatsApp, SMS…) : ouvre l'appli ou sa version web
+                        Clipboard.setData(ClipboardData(
+                            text: 'Rejoins ma soirée « ${party.name} » sur Planif : '
+                                '${inviteLink(party.code)}\n(code : ${party.code})'));
                         snack(context, 'Lien copié');
                       },
                     ),
@@ -181,18 +248,20 @@ class InfoTab extends StatelessWidget {
     final iAmAdmin = party.isAdmin(me);
     final isOrg = party.isOrganizer(m.id);
     final friend = appState.isFriend(m.id);
+    final req = appState.requestWith(m.id);
+    final sentPending = req != null && req.pending && req.from == me;
     return ListTile(
       dense: true,
       contentPadding: EdgeInsets.zero,
       onTap: () => showMemberProfile(context, party, m.id),
-      leading: CircleAvatar(radius: 16, child: Text(initials(m.shownName))),
+      leading: UserAvatar(id: m.id, name: m.shownName, radius: 16),
       title: Row(children: [
         Flexible(
             child: Text(m.id == me ? '${m.shownName} (toi)' : m.shownName,
                 overflow: TextOverflow.ellipsis)),
         if (friend) ...[
           const SizedBox(width: 6),
-          const Icon(Icons.people_alt_rounded, size: 15, color: AppColors.accentText),
+          Icon(Icons.people_alt_rounded, size: 15, color: Theme.of(context).colorScheme.tertiary),
         ],
       ]),
       subtitle: isOrg ? const Text('Organisateur') : (m.isAdmin ? const Text('Admin') : null),
@@ -200,13 +269,21 @@ class InfoTab extends StatelessWidget {
           ? null
           : Row(mainAxisSize: MainAxisSize.min, children: [
               // ajout direct aux amis depuis la liste
-              if (!friend)
+              if (!friend && sentPending)
+                const Tooltip(
+                  message: 'Demande envoyée',
+                  child: Padding(
+                    padding: EdgeInsets.all(8),
+                    child: Icon(Icons.hourglass_top_rounded, size: 18),
+                  ),
+                ),
+              if (!friend && !sentPending)
                 IconButton(
-                  tooltip: 'Ajouter aux amis',
+                  tooltip: 'Demander en ami',
                   icon: const Icon(Icons.person_add_alt_1_rounded, size: 20),
-                  onPressed: () {
-                    appState.addFriend(m.id);
-                    snack(context, '${m.name} est maintenant dans tes amis.');
+                  onPressed: () async {
+                    final msg = await appState.requestFriend(m.id, m.name);
+                    if (context.mounted) snack(context, msg);
                   },
                 ),
               if (iAmAdmin && !isOrg) _adminMenu(context, m, iAmOrganizer),

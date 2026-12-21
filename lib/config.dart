@@ -4,6 +4,10 @@
 /// Mets `false` pour retrouver l'ancien mode « tout en mémoire ».
 const bool kUseFirebase = true;
 
+/// Adresse du site qui héberge l'appli web (liens d'invitation). Vide = automatique :
+/// https://<id du projet Firebase>.web.app (Firebase Hosting, voir GUIDE_LIENS.md).
+const String kInviteBaseUrl = '';
+
 /// Soirées et amis fictifs pour tester l'appli. À laisser à `false` : l'appli démarre vide,
 /// comme pour un vrai utilisateur (aucune soirée, il faut se connecter pour en créer).
 const bool kDemoData = false;
@@ -35,21 +39,21 @@ const bool kEnableAnnouncements = true;
 
 /// Notifications (rappel de soirée, nouveaux messages). Mettre `true` une fois le service
 /// branché dans lib/notifications.dart (voir PLAN_SUITE.md).
-const bool kEnableNotifications = false;
+const bool kEnableNotifications = true;
 
 /// Rappels de soirée prévus : combien de temps AVANT la soirée on prévient.
 const List<Duration> kPartyReminderOffsets = [
-  Duration(days: 3),
   Duration(days: 1),
   Duration(hours: 3),
 ];
 
 /// « Nouveautés » affichées une seule fois après une mise à jour (en plus de l'annonce
 /// envoyée à distance). Changer [kWhatsNewId] pour la montrer à nouveau.
-const String kWhatsNewId = 'v3.2.0';
-const String kWhatsNewTitle = 'Nouveautés de la version 3.2';
+const String kWhatsNewId = 'v3.5.0';
+const String kWhatsNewTitle = 'Nouveautés de la version 3.5.0';
 const String kWhatsNewBody =
-    '• Tu peux maintenant te déconnecter depuis ton profil.\n'
-    '• Archive tes soirées de ton côté : plus besoin d\'être organisateur, et ça ne change rien pour les autres.\n'
-    '• Liste de courses : si l\'organisateur baisse la limite, les quantités s\'ajustent.\n'
-    '• Les cartes d\'accueil montrent la suivante quand tu glisses.';
+    '• Notifications : messages (une seule par soirée, « 9+ » au-delà de 9), invitations à une soirée, rappels la veille et quelques heures avant, « ramène quelque chose » et « note la soirée ».\n'
+    '• Les réponses aux demandes d\'ami disparaissent après 24 h, et tu peux effacer les notifications vues.\n'
+    '• Invite un ami à une soirée depuis l\'onglet Infos.\n'
+    '• Historique de ce que tu as ramené : « Voir plus ».\n'
+    '• Le thème est facultatif, QR code et scan fonctionnels, photo ou appareil photo.';

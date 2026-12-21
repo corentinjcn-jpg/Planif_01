@@ -8,6 +8,8 @@ import '../widgets.dart';
 import 'create_party_screen.dart';
 import 'home_sections.dart';
 import 'join_screen.dart';
+import 'party_screen.dart';
+import 'notifications_sheet.dart';
 import 'profile_screen.dart';
 
 class HomeScreen extends StatefulWidget {
@@ -21,6 +23,54 @@ class _HomeScreenState extends State<HomeScreen> {
   int _dir = 1; // sens de la dernière navigation (1 = vers la droite)
 
   static const _titles = ['Mes soirées', 'Rejoindre', 'Profil'];
+
+  bool _joiningFromLink = false;
+
+  @override
+  void initState() {
+    super.initState();
+    appState.addListener(_checkInviteLink);
+    WidgetsBinding.instance.addPostFrameCallback((_) => _checkInviteLink());
+  }
+
+  @override
+  void dispose() {
+    appState.removeListener(_checkInviteLink);
+    super.dispose();
+  }
+
+  /// Un lien d'invitation a été ouvert : on rejoint la soirée (connexion proposée si besoin).
+  Future<void> _checkInviteLink() async {
+    final code = appState.pendingJoinCode;
+    if (code == null || _joiningFromLink || !mounted) return;
+    _joiningFromLink = true;
+    appState.pendingJoinCode = null;
+    try {
+      // au lancement, Firebase met un instant à restaurer la connexion
+      for (var i = 0; i < 30 && !appState.signedIn; i++) {
+        await Future<void>.delayed(const Duration(milliseconds: 100));
+      }
+      if (!mounted || !await requireSignIn(context) || !mounted) return;
+      final already = appState.parties.where((p) => p.code == code && p.isMember(appState.me.id));
+      if (already.isNotEmpty) {
+        Navigator.push(context, MaterialPageRoute(builder: (_) => PartyScreen(party: already.first)));
+        return;
+      }
+      final err = await appState.joinByCodeRemote(code);
+      if (!mounted) return;
+      if (err != null) {
+        snack(context, err);
+        return;
+      }
+      final matches = appState.parties.where((p) => p.code == code);
+      if (matches.isNotEmpty) {
+        Navigator.push(context,
+            MaterialPageRoute(builder: (_) => PartyScreen(party: matches.first, welcome: true)));
+      }
+    } finally {
+      _joiningFromLink = false;
+    }
+  }
 
   void _go(int i) {
     if (i == _tab) return;
@@ -47,12 +97,16 @@ class _HomeScreenState extends State<HomeScreen> {
             toolbarHeight: 108,
             automaticallyImplyLeading: false,
             // Logo dans un rond blanc, en haut à gauche
-            flexibleSpace: const SafeArea(
+            flexibleSpace: SafeArea(
               child: Align(
                 alignment: Alignment.topLeft,
                 child: Padding(
-                  padding: EdgeInsets.only(left: 16, top: 10),
-                  child: PlanifBrand(),
+                  padding: const EdgeInsets.only(left: 16, top: 10),
+                  // un appui sur le logo ouvre les notifications ; pastille rouge = non vues
+                  child: PlanifBrand(
+                    badge: appState.unreadCount,
+                    onTap: () => showNotificationsSheet(context),
+                  ),
                 ),
               ),
             ),
@@ -145,8 +199,17 @@ class _HomeScreenState extends State<HomeScreen> {
     return Column(
       children: [
         Expanded(
-          child: ListView(
-            padding: const EdgeInsets.only(top: 14, bottom: 20),
+          // les cartes s'estompent en bas : transition douce vers l'album
+          child: ShaderMask(
+            blendMode: BlendMode.dstIn,
+            shaderCallback: (r) => const LinearGradient(
+              begin: Alignment.topCenter,
+              end: Alignment.bottomCenter,
+              colors: [Colors.white, Colors.white, Colors.transparent],
+              stops: [0, 0.86, 1],
+            ).createShader(r),
+            child: ListView(
+            padding: const EdgeInsets.only(top: 14, bottom: 36),
             children: [
               if (list.isEmpty)
                 const Padding(
@@ -185,6 +248,7 @@ class _HomeScreenState extends State<HomeScreen> {
                 ),
               ),
             ],
+          ),
           ),
         ),
         // Album au centre, au-dessus de la barre

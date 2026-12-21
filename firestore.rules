@@ -59,6 +59,56 @@ service cloud.firestore {
       }
     }
 
+    // Profils (v3.3) : photo de profil. Tout le monde (connecté) peut lire, chacun écrit le sien.
+    match /users/{uid} {
+      allow read: if signedIn();
+      allow write: if signedIn() && request.auth.uid == uid;
+    }
+
+    // Demandes d'ami (v3.3). Le document s'appelle <expéditeur>_<destinataire>.
+    //  - l'expéditeur crée la demande (statut « pending ») et peut la renvoyer après un refus ;
+    //  - le destinataire accepte ou refuse (seuls `st` et `rat` changent) ;
+    //  - l'un ou l'autre peut supprimer (annuler une demande, retirer un ami).
+    match /friendRequests/{rid} {
+      allow read: if signedIn() &&
+        (resource.data.from == request.auth.uid || resource.data.to == request.auth.uid);
+
+      allow create: if signedIn() &&
+        request.resource.data.from == request.auth.uid &&
+        request.resource.data.to is string &&
+        request.resource.data.to != request.auth.uid &&
+        request.resource.data.st == 'pending' &&
+        rid == request.auth.uid + '_' + request.resource.data.to;
+
+      allow update: if signedIn() && (
+        (resource.data.to == request.auth.uid &&
+         request.resource.data.diff(resource.data).affectedKeys().hasOnly(['st', 'rat']) &&
+         request.resource.data.st in ['accepted', 'declined'])
+        ||
+        (resource.data.from == request.auth.uid &&
+         resource.data.st == 'declined' &&
+         request.resource.data.from == resource.data.from &&
+         request.resource.data.to == resource.data.to &&
+         request.resource.data.st == 'pending')
+      );
+
+      allow delete: if signedIn() &&
+        (resource.data.from == request.auth.uid || resource.data.to == request.auth.uid);
+    }
+
+    // Invitations à une soirée (v3.5) : <expéditeur>_<destinataire>_<soirée>.
+    // L'expéditeur crée, le destinataire lit et supprime (après avoir rejoint ou refusé).
+    match /partyInvites/{iid} {
+      allow read: if signedIn() &&
+        (resource.data.from == request.auth.uid || resource.data.to == request.auth.uid);
+      allow create, update: if signedIn() &&
+        request.resource.data.from == request.auth.uid &&
+        request.resource.data.to is string &&
+        request.resource.data.to != request.auth.uid;
+      allow delete: if signedIn() &&
+        (resource.data.from == request.auth.uid || resource.data.to == request.auth.uid);
+    }
+
     // Annonce affichée au lancement de l'appli (meta/announcement) : lecture pour tous,
     // écriture uniquement depuis la console Firebase.
     match /meta/{doc} {

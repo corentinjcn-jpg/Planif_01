@@ -138,6 +138,7 @@ class Party {
     this.thresholdVotes = 5,
     this.playlistVisible = true,
     this.surprise = false,
+    this.themeId = 0,
     this.photoCount = 0,
     this.archivedManual,
     this.coverPhotoIndex,
@@ -150,6 +151,9 @@ class Party {
   final String code;
   String address;
 
+  /// Thème graphique de la soirée (0 à 4, voir theme/party_themes.dart). Purement visuel.
+  int themeId;
+
   /// null = illimité
   int? maxPeople;
   PartyVisibility visibility;
@@ -161,6 +165,9 @@ class Party {
 
   /// Nombre de photos dans l'album de la soirée (démo)
   int photoCount;
+
+  /// Nombre total de messages envoyés dans la soirée (compteur partagé : sert aux « non lus »).
+  int chatCount = 0;
 
   /// Archivage PERSONNEL (v3.2) : chacun archive de son côté, sans effet sur les autres.
   /// null = automatique (7 jours après la soirée), true = archivée à la main par MOI,

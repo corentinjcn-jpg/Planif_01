@@ -2,10 +2,12 @@ import 'package:flutter/material.dart';
 import 'app_state.dart';
 import 'cloud/cloud.dart';
 import 'config.dart';
+import 'brand.dart';
 import 'models.dart';
 import 'utils.dart';
 import 'screens/party_screen.dart';
 import 'theme/app_theme.dart';
+import 'theme/party_themes.dart';
 
 /// Petite boîte de dialogue pour saisir un texte. Retourne null si annulé.
 Future<String?> promptText(BuildContext context, String title,
@@ -52,8 +54,8 @@ Future<bool> confirmArchive(BuildContext context, Party party) async {
       icon: const Icon(Icons.inventory_2_outlined),
       title: Text('Archiver « ${party.name} » ?'),
       content: const Text(
-          'La soirée sera rangée dans Profil › Archive, uniquement de ton côté. '
-          'Les autres participants la gardent sur leur accueil, et tu peux la désarchiver quand tu veux.'),
+          'Tu gardes les photos de la soirée.\n'
+          'Les messages, eux, sont supprimés une semaine après la soirée.'),
       actions: [
         TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Annuler')),
         FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Archiver')),
@@ -123,9 +125,11 @@ class PartyCard extends StatelessWidget {
         ? (party.address.isEmpty ? 'Lieu à définir' : party.address)
         : 'Lieu masqué';
 
+    final pal = paletteOf(party.themeId);
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
       child: Glass(
+        palette: pal,
         onTap: () => Navigator.push(
             context, MaterialPageRoute(builder: (_) => PartyScreen(party: party))),
         child: Column(
@@ -134,6 +138,11 @@ class PartyCard extends StatelessWidget {
             Row(
               children: [
                 Expanded(child: Text(party.name, style: tt.titleMedium?.copyWith(fontSize: 18))),
+                if (appState.unreadChat(party) > 0)
+                  Padding(
+                    padding: const EdgeInsets.only(right: 6),
+                    child: CountBadge(appState.unreadChat(party)),
+                  ),
                 if (party.surprise) const _Badge('Surprise'),
                 if (party.visibility == PartyVisibility.public) const _Badge('Publique'),
                 if (party.isPast) const _Badge('Terminée'),
@@ -270,6 +279,37 @@ class PlaylistSettings extends StatelessWidget {
           onChanged: onVisible,
         ),
       ],
+    );
+  }
+}
+
+
+/// Rond avec la photo de profil de [id], ou son initiale s'il n'en a pas.
+class UserAvatar extends StatelessWidget {
+  const UserAvatar({super.key, required this.id, required this.name, this.radius = 18});
+  final String id;
+  final String name;
+  final double radius;
+
+  @override
+  Widget build(BuildContext context) {
+    return ListenableBuilder(
+      listenable: appState,
+      builder: (context, _) {
+        final b = appState.avatarOf(id);
+        return CircleAvatar(
+          radius: radius,
+          backgroundColor: AppColors.glassFillStrong,
+          backgroundImage: b == null ? null : MemoryImage(b),
+          child: b != null
+              ? null
+              : Text(initials(name),
+                  style: TextStyle(
+                      color: AppColors.text,
+                      fontWeight: FontWeight.w700,
+                      fontSize: radius * 0.85)),
+        );
+      },
     );
   }
 }

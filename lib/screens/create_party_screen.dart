@@ -6,6 +6,8 @@ import '../item_editor.dart';
 import '../models.dart';
 import '../suggest_field.dart';
 import '../theme/app_theme.dart';
+import '../theme/party_themes.dart';
+import '../theme/theme_art.dart';
 import '../time_wheel_picker.dart';
 import '../utils.dart';
 import '../widgets.dart';
@@ -29,6 +31,7 @@ class _CreatePartyScreenState extends State<CreatePartyScreen> {
 
   PartyVisibility _visibility = PartyVisibility.private;
   bool _surprise = false;
+  int _theme = kNoTheme; // thème facultatif : par défaut, le style de base de l'appli
   bool _unlimited = true;
   int _max = 20;
   bool _hideAddress = false;
@@ -161,6 +164,7 @@ class _CreatePartyScreenState extends State<CreatePartyScreen> {
     setState(() {
       _hideAddress = p.locationHidden;
       _surprise = p.surprise;
+      _theme = p.themeId;
       _visibility = p.visibility;
       _unlimited = p.maxPeople == null;
       if (p.maxPeople != null) _max = p.maxPeople!;
@@ -253,6 +257,7 @@ class _CreatePartyScreenState extends State<CreatePartyScreen> {
       address: addr,
       visibility: _visibility,
       surprise: _surprise,
+      themeId: _theme,
       maxPeople: _unlimited ? null : _max,
       locationHidden: _hideAddress && addr.isNotEmpty,
       playlistMode: _mode,
@@ -274,6 +279,12 @@ class _CreatePartyScreenState extends State<CreatePartyScreen> {
   @override
   Widget build(BuildContext context) {
     final keyboard = MediaQuery.viewInsetsOf(context).bottom > 0;
+    // Le thème choisi s'applique tout de suite à cet écran (aperçu en direct).
+    final pal = paletteOf(_theme);
+    return pal == null ? _scaffold(keyboard) : PartyThemed(palette: pal, child: _scaffold(keyboard));
+  }
+
+  Widget _scaffold(bool keyboard) {
     return Scaffold(
       appBar: AppBar(title: const Text('Nouvelle soirée')),
       body: GestureDetector(
@@ -285,6 +296,7 @@ class _CreatePartyScreenState extends State<CreatePartyScreen> {
           children: [
             _preview(),
             _nameSection(),
+            _themeSection(),
             _dateSection(),
             _placeSection(),
             _peopleSection(),
@@ -338,7 +350,7 @@ class _CreatePartyScreenState extends State<CreatePartyScreen> {
               height: 52,
               alignment: Alignment.center,
               decoration: BoxDecoration(
-                  shape: BoxShape.circle, color: AppColors.accent.withValues(alpha: 0.22)),
+                  shape: BoxShape.circle, color: (paletteOf(_theme)?.accent ?? Theme.of(context).colorScheme.primary).withValues(alpha: 0.30)),
               child: Text(emoji, style: const TextStyle(fontSize: 26)),
             ),
             const SizedBox(width: 14),
@@ -435,6 +447,128 @@ class _CreatePartyScreenState extends State<CreatePartyScreen> {
                 ),
             ]),
           ],
+        ],
+      ),
+    );
+  }
+
+  /// Pastille d'un choix de thème. Le nom n'apparaît que sous la pastille touchée.
+  Widget _themeChip({
+    required int id,
+    required String name,
+    required Widget preview,
+  }) {
+    final tt = Theme.of(context).textTheme;
+    final on = _theme == id;
+    return Semantics(
+      button: true,
+      selected: on,
+      label: name,
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: () => setState(() => _theme = id),
+        child: SizedBox(
+          width: 72,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              AnimatedContainer(
+                duration: const Duration(milliseconds: 180),
+                width: 54,
+                height: 54,
+                padding: const EdgeInsets.all(3),
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  border: Border.all(
+                    color: on ? Colors.white : Colors.white24,
+                    width: on ? 2.5 : 1,
+                  ),
+                ),
+                child: ClipOval(
+                  child: Stack(
+                    fit: StackFit.expand,
+                    children: [
+                      preview,
+                      if (on)
+                        const Center(
+                            child: Icon(Icons.check_rounded, color: Colors.white, size: 24)),
+                    ],
+                  ),
+                ),
+              ),
+              // hauteur réservée : les pastilles ne bougent pas quand le nom apparaît
+              SizedBox(
+                height: 20,
+                child: AnimatedOpacity(
+                  duration: const Duration(milliseconds: 160),
+                  opacity: on ? 1 : 0,
+                  child: Padding(
+                    padding: const EdgeInsets.only(top: 4),
+                    child: Text(
+                      name,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      textAlign: TextAlign.center,
+                      style: tt.bodySmall?.copyWith(color: AppColors.text, fontSize: 11),
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _themeSection() {
+    return _Section(
+      icon: Icons.palette_outlined,
+      title: 'Thème',
+      subtitle: 'Facultatif : sans thème, ta soirée garde le style de l\'appli.',
+      child: Wrap(
+        spacing: 4,
+        runSpacing: 6,
+        children: [
+          // 1er choix : aucun thème = style de base de l'application
+          _themeChip(
+            id: kNoTheme,
+            name: 'Style de l\'appli',
+            preview: const DecoratedBox(
+              decoration: BoxDecoration(
+                gradient: LinearGradient(
+                  begin: Alignment.topLeft,
+                  end: Alignment.bottomRight,
+                  colors: [AppColors.bgTop, AppColors.bgBottom],
+                ),
+              ),
+              child: Center(child: Icon(Icons.auto_awesome_rounded, size: 20, color: Colors.white70)),
+            ),
+          ),
+          for (final t in kPartyThemes)
+            _themeChip(
+              id: t.id,
+              name: t.name,
+              preview: Stack(
+                fit: StackFit.expand,
+                children: [
+                  ThemeArt(t),
+                  // pastille de la couleur principale du thème
+                  Align(
+                    alignment: Alignment.bottomRight,
+                    child: Container(
+                      width: 16,
+                      height: 16,
+                      decoration: BoxDecoration(
+                        color: t.accent,
+                        shape: BoxShape.circle,
+                        border: Border.all(color: Colors.white70, width: 1),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
         ],
       ),
     );
@@ -712,7 +846,7 @@ class _Section extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Row(children: [
-            Icon(icon, size: 20, color: AppColors.accentText),
+            Icon(icon, size: 20, color: Theme.of(context).colorScheme.tertiary),
             const SizedBox(width: 8),
             Expanded(child: Text(title, style: tt.titleMedium?.copyWith(fontSize: 17))),
           ]),

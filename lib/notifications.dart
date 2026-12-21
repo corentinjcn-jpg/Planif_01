@@ -3,8 +3,8 @@ import 'models.dart';
 /// Notifications : le TERRAIN est prêt, le service réel viendra dans un second temps.
 ///
 /// Deux types prévus :
-///  - rappel de soirée (dans quelques jours, la veille, quelques heures avant) ;
-///  - notification de chat (nouveau message dans une soirée).
+///  - rappels de soirée (la veille, quelques heures avant, « ramène quelque chose », « note la soirée ») ;
+///  - notification de chat (nouveaux messages d'une soirée, une seule par soirée).
 ///
 /// Aujourd'hui [notifications] est un service « vide » : l'appli appelle déjà les bons
 /// endroits (voir app_state.dart et main.dart), il suffira d'écrire une classe qui
@@ -19,13 +19,12 @@ abstract class NotificationService {
   /// (config.dart : kPartyReminderOffsets) et annule ceux des soirées disparues.
   Future<void> syncPartyReminders(List<Party> myParties, String meId);
 
-  /// Un nouveau message de chat est arrivé (appli ouverte ou en arrière-plan).
-  Future<void> showChatMessage({
-    required Party party,
-    required ChatThread thread,
-    required String authorName,
-    required String text,
-  });
+  /// Nouveaux messages dans une soirée. UNE seule notification par soirée (elle se met à jour
+  /// avec le nombre de messages non lus) : jamais une par personne ni par message.
+  Future<void> showChatSummary({required Party party, required int unread});
+
+  /// Notification immédiate sur le téléphone (demande d'ami, réponse à une demande…).
+  Future<void> showInfo({required int id, required String title, required String body});
 
   /// Déconnexion : on annule tout ce qui était programmé pour ce compte.
   Future<void> cancelAll();
@@ -38,11 +37,9 @@ class NoopNotificationService implements NotificationService {
   @override
   Future<void> syncPartyReminders(List<Party> myParties, String meId) async {}
   @override
-  Future<void> showChatMessage(
-      {required Party party,
-      required ChatThread thread,
-      required String authorName,
-      required String text}) async {}
+  Future<void> showChatSummary({required Party party, required int unread}) async {}
+  @override
+  Future<void> showInfo({required int id, required String title, required String body}) async {}
   @override
   Future<void> cancelAll() async {}
 }

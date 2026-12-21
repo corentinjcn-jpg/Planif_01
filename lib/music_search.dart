@@ -52,3 +52,72 @@ Future<MusicSearchResult> searchMusic(String query) async {
     return MusicSearchResult(searchLocal(q), offline: true);
   }
 }
+
+// ---------------------------------------------------------------------------
+//  Pochettes pour le catalogue local (parcourir par style)
+// ---------------------------------------------------------------------------
+
+/// artiste (clé simplifiée) -> { titre (clé simplifiée) -> pochette, '*' -> pochette de l'artiste }
+final Map<String, Map<String, String>> _artCache = {};
+
+String _key(String s) => s.toLowerCase().replaceAll(RegExp(r'[^a-z0-9à-ÿ]'), '');
+
+Future<void> _loadArtistArt(String artist) async {
+  final ak = _key(artist);
+  if (ak.isEmpty || _artCache.containsKey(ak)) return;
+  try {
+    final uri = Uri.https('itunes.apple.com', '/search', {
+      'term': artist,
+      'media': 'music',
+      'entity': 'song',
+      'limit': '25',
+      'country': 'FR',
+    });
+    final r = await http.get(uri).timeout(const Duration(seconds: 6));
+    if (r.statusCode != 200) return; // pas de cache : on réessaiera plus tard
+    final data = jsonDecode(utf8.decode(r.bodyBytes)) as Map<String, dynamic>;
+    final map = <String, String>{};
+    for (final raw in (data['results'] as List? ?? const [])) {
+      final m = raw as Map<String, dynamic>;
+      final url = m['artworkUrl100'] as String?;
+      final name = (m['artistName'] as String?) ?? '';
+      final title = (m['trackName'] as String?) ?? '';
+      if (url == null || title.isEmpty) continue;
+      final nk = _key(name);
+      if (!nk.contains(ak) && !ak.contains(nk)) continue; // un autre artiste
+      map.putIfAbsent(_key(title), () => url);
+      map.putIfAbsent('*', () => url);
+    }
+    _artCache[ak] = map;
+  } catch (_) {
+    // hors-ligne : les titres gardent leur icône de musique
+  }
+}
+
+/// Ajoute la pochette aux titres du catalogue local (qui n'en ont pas) en interrogeant
+/// iTunes une seule fois par artiste (résultat gardé en mémoire). Sans réseau, les titres
+/// sont renvoyés tels quels et affichent l'icône de musique.
+Future<List<Track>> withArtwork(List<Track> tracks) async {
+  final artists = {for (final t in tracks) if (t.artwork == null) t.artist};
+  await Future.wait([for (final a in artists) _loadArtistArt(a)]);
+  return [
+    for (final t in tracks)
+      if (t.artwork != null)
+        t
+      else
+        Track(t.title, t.artist, t.popularity, _artFor(t), t.genre),
+  ];
+}
+
+String? _artFor(Track t) {
+  final m = _artCache[_key(t.artist)];
+  if (m == null) return null;
+  final tk = _key(t.title);
+  final exact = m[tk];
+  if (exact != null) return exact;
+  for (final e in m.entries) {
+    if (e.key == '*') continue;
+    if (tk.isNotEmpty && (e.key.contains(tk) || tk.contains(e.key))) return e.value;
+  }
+  return m['*']; // à défaut, la pochette d'un autre titre du même artiste
+}

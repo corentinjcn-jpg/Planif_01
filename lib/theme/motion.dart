@@ -85,8 +85,11 @@ class FadeThroughSwitcher extends StatelessWidget {
 /// Logo qui fait un très léger « pop » satisfaisant quand on le touche.
 /// Purement décoratif : ne fait rien d'autre.
 class LogoPop extends StatefulWidget {
-  const LogoPop({super.key, required this.child});
+  const LogoPop({super.key, required this.child, this.onTap});
   final Widget child;
+
+  /// Appelé en plus du petit « pop » (ex. ouvrir les notifications).
+  final VoidCallback? onTap;
   @override
   State<LogoPop> createState() => _LogoPopState();
 }
@@ -113,7 +116,10 @@ class _LogoPopState extends State<LogoPop> with SingleTickerProviderStateMixin {
   @override
   Widget build(BuildContext context) => GestureDetector(
         behavior: HitTestBehavior.opaque,
-        onTap: () => _c.forward(from: 0),
+        onTap: () {
+          _c.forward(from: 0);
+          widget.onTap?.call();
+        },
         child: ScaleTransition(scale: _scale.animate(_c), child: widget.child),
       );
 }

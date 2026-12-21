@@ -47,12 +47,7 @@ class _ProfileSheet extends StatelessWidget {
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
-                CircleAvatar(
-                  radius: 38,
-                  backgroundColor: AppColors.glassFillStrong,
-                  child: Text(initials(member.shownName),
-                      style: tt.headlineMedium?.copyWith(color: AppColors.text)),
-                ),
+                UserAvatar(id: member.id, name: member.shownName, radius: 38),
                 const SizedBox(height: 14),
                 Text(isMe ? '${member.shownName} (toi)' : member.shownName,
                     textAlign: TextAlign.center,
@@ -72,46 +67,7 @@ class _ProfileSheet extends StatelessWidget {
                 ),
                 if (!isMe) ...[
                   const SizedBox(height: 22),
-                  if (!friend)
-                    SizedBox(
-                      width: double.infinity,
-                      child: Pressable(
-                        child: FilledButton.icon(
-                          icon: const Icon(Icons.person_add_alt_1_rounded),
-                          label: const Text('Ajouter aux amis'),
-                          onPressed: () {
-                            appState.addFriend(member.id);
-                            snack(context, '${member.name} est maintenant dans tes amis.');
-                          },
-                        ),
-                      ),
-                    )
-                  else ...[
-                    SizedBox(
-                      width: double.infinity,
-                      child: OutlinedButton.icon(
-                        icon: const Icon(Icons.edit_rounded),
-                        label: const Text('Renommer'),
-                        onPressed: () async {
-                          final n = await promptText(context, 'Renommer ${member.name}',
-                              initial: appState.nicknameOf(member.id),
-                              hint: 'Surnom (vide = nom d\'origine)');
-                          if (n != null) appState.renameFriend(member.id, n);
-                        },
-                      ),
-                    ),
-                    const SizedBox(height: 4),
-                    TextButton.icon(
-                      icon: const Icon(Icons.person_remove_alt_1_rounded, size: 20),
-                      label: const Text('Retirer des amis'),
-                      onPressed: () async {
-                        if (await confirm(
-                            context, 'Retirer ${member.shownName} de tes amis ?')) {
-                          appState.removeFriend(member.id);
-                        }
-                      },
-                    ),
-                  ],
+                  ..._friendActions(context, friend),
                 ],
               ],
             ),
@@ -119,5 +75,96 @@ class _ProfileSheet extends StatelessWidget {
         );
       },
     );
+  }
+
+  /// Boutons d'amitié selon l'état : ami, demande envoyée, demande reçue, ou rien.
+  List<Widget> _friendActions(BuildContext context, bool friend) {
+    final req = appState.requestWith(member.id);
+    final me = appState.me.id;
+
+    if (friend) {
+      return [
+        SizedBox(
+          width: double.infinity,
+          child: OutlinedButton.icon(
+            icon: const Icon(Icons.edit_rounded),
+            label: const Text('Renommer'),
+            onPressed: () async {
+              final n = await promptText(context, 'Renommer ${member.name}',
+                  initial: appState.nicknameOf(member.id),
+                  hint: 'Surnom (vide = nom d\'origine)');
+              if (n != null) appState.renameFriend(member.id, n);
+            },
+          ),
+        ),
+        const SizedBox(height: 4),
+        TextButton.icon(
+          icon: const Icon(Icons.person_remove_alt_1_rounded, size: 20),
+          label: const Text('Retirer des amis'),
+          onPressed: () async {
+            if (await confirm(context, 'Retirer ${member.shownName} de tes amis ?')) {
+              appState.removeFriend(member.id);
+            }
+          },
+        ),
+      ];
+    }
+
+    if (req != null && req.pending && req.from == me) {
+      return [
+        SizedBox(
+          width: double.infinity,
+          child: OutlinedButton.icon(
+            icon: const Icon(Icons.hourglass_top_rounded),
+            label: const Text('Demande envoyée'),
+            onPressed: null,
+          ),
+        ),
+        const SizedBox(height: 4),
+        TextButton(
+          onPressed: () => appState.cancelRequest(req),
+          child: const Text('Annuler la demande'),
+        ),
+      ];
+    }
+
+    if (req != null && req.pending && req.to == me) {
+      return [
+        Text('${member.name} t\'a demandé en ami.',
+            style: Theme.of(context).textTheme.bodyMedium?.copyWith(color: AppColors.muted)),
+        const SizedBox(height: 10),
+        Row(children: [
+          Expanded(
+            child: FilledButton(
+              onPressed: () => appState.acceptRequest(req),
+              child: const Text('Accepter'),
+            ),
+          ),
+          const SizedBox(width: 10),
+          Expanded(
+            child: OutlinedButton(
+              onPressed: () => appState.declineRequest(req),
+              child: const Text('Refuser'),
+            ),
+          ),
+        ]),
+      ];
+    }
+
+    return [
+      SizedBox(
+        width: double.infinity,
+        child: Pressable(
+          child: FilledButton.icon(
+            icon: const Icon(Icons.person_add_alt_1_rounded),
+            label: const Text('Demander en ami'),
+            onPressed: () async {
+              final msg = await appState.requestFriend(member.id, member.name);
+              if (context.mounted) snack(context, msg);
+            },
+          ),
+        ),
+      ),
+    ];
   }
 }

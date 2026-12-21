@@ -48,7 +48,7 @@ class ShoppingTab extends StatelessWidget {
           const SizedBox(height: 14),
           Row(children: [
             Expanded(child: Text('Articles trouvés', style: tt.titleSmall)),
-            Text('$got/$want', style: tt.titleSmall?.copyWith(color: AppColors.accentText)),
+            Text('$got/$want', style: tt.titleSmall?.copyWith(color: Theme.of(context).colorScheme.tertiary)),
           ]),
           const SizedBox(height: 6),
           ClipRRect(
@@ -57,7 +57,7 @@ class ShoppingTab extends StatelessWidget {
               value: got / want,
               minHeight: 8,
               backgroundColor: AppColors.glassFillStrong,
-              color: AppColors.accent,
+              color: Theme.of(context).colorScheme.primary,
             ),
           ),
         ],
@@ -117,15 +117,16 @@ class ShopBox extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final r = BorderRadius.circular(18);
+    final pr = Theme.of(context).colorScheme.primary;
     return Opacity(
       opacity: dim ? 0.55 : 1,
       child: AnimatedContainer(
         duration: const Duration(milliseconds: 160),
         decoration: BoxDecoration(
-          color: on ? const Color(0x59C50337) : const Color(0x1FC50337),
+          color: on ? pr.withValues(alpha: 0.35) : pr.withValues(alpha: 0.12),
           borderRadius: r,
           border: Border.all(
-              color: on ? AppColors.accent : const Color(0x66C50337), width: on ? 1.4 : 1),
+              color: on ? pr : pr.withValues(alpha: 0.4), width: on ? 1.4 : 1),
         ),
         child: Material(
           color: Colors.transparent,
@@ -195,7 +196,7 @@ class _ItemCard extends StatelessWidget {
                   style: tt.titleMedium?.copyWith(fontSize: 16)),
               const SizedBox(height: 2),
               Text(count,
-                  style: tt.titleMedium?.copyWith(color: AppColors.accentText, fontSize: 18)),
+                  style: tt.titleMedium?.copyWith(color: Theme.of(context).colorScheme.tertiary, fontSize: 18)),
               const SizedBox(height: 6),
               SizedBox(
                 height: 32,

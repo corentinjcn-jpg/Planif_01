@@ -1,7 +1,9 @@
 import 'package:flutter/material.dart';
+import 'package:image_picker/image_picker.dart';
 import '../app_state.dart';
 import '../cloud/cloud.dart';
 import '../config.dart';
+import '../profile_photo.dart';
 import '../theme/app_theme.dart';
 import '../utils.dart';
 import '../widgets.dart';
@@ -16,6 +18,50 @@ class ProfileView extends StatelessWidget {
   @override
   Widget build(BuildContext context) =>
       ListenableBuilder(listenable: appState, builder: (context, _) => _content(context));
+
+  /// Photo de profil : choisir dans la galerie, prendre une photo ou retirer.
+  Future<void> _changePhoto(BuildContext context) async {
+    if (!await requireSignIn(context) || !context.mounted) return;
+    final hasPhoto = appState.avatarOf(appState.me.id) != null;
+    final action = await showModalBottomSheet<String>(
+      context: context,
+      builder: (ctx) => SafeArea(
+        child: Column(mainAxisSize: MainAxisSize.min, children: [
+          ListTile(
+            leading: const Icon(Icons.photo_library_outlined),
+            title: const Text('Choisir une photo'),
+            onTap: () => Navigator.pop(ctx, 'pick'),
+          ),
+          ListTile(
+            leading: const Icon(Icons.photo_camera_outlined),
+            title: const Text('Prendre une photo'),
+            onTap: () => Navigator.pop(ctx, 'camera'),
+          ),
+          if (hasPhoto)
+            ListTile(
+              leading: const Icon(Icons.delete_outline_rounded),
+              title: const Text('Retirer ma photo'),
+              onTap: () => Navigator.pop(ctx, 'remove'),
+            ),
+          const SizedBox(height: 8),
+        ]),
+      ),
+    );
+    if (action == null) return;
+    if (action == 'remove') {
+      await appState.setMyPhoto(null);
+      return;
+    }
+    try {
+      final bytes =
+          await pickProfilePhoto(action == 'camera' ? ImageSource.camera : ImageSource.gallery);
+      if (bytes == null) return;
+      await appState.setMyPhoto(bytes);
+      if (context.mounted) snack(context, 'Photo de profil mise à jour.');
+    } catch (e) {
+      if (context.mounted) snack(context, 'Impossible de charger cette photo.');
+    }
+  }
 
   Widget _content(BuildContext context) {
     final me = appState.me.id;
@@ -45,11 +91,29 @@ class ProfileView extends StatelessWidget {
                   shape: BoxShape.circle,
                   border: Border.all(color: Colors.white.withValues(alpha: 0.35), width: 1.5),
                 ),
-                child: CircleAvatar(
-                  radius: 38,
-                  backgroundColor: AppColors.glassFillStrong,
-                  child: Text(initials(appState.me.name),
-                      style: tt.headlineMedium?.copyWith(color: AppColors.text)),
+                child: GestureDetector(
+                  onTap: () => _changePhoto(context),
+                  child: Stack(
+                    clipBehavior: Clip.none,
+                    children: [
+                      UserAvatar(id: appState.me.id, name: appState.me.name, radius: 38),
+                      // petit appareil photo : on peut changer sa photo de profil
+                      Positioned(
+                        right: -2,
+                        bottom: -2,
+                        child: Container(
+                          padding: const EdgeInsets.all(5),
+                          decoration: BoxDecoration(
+                            color: AppColors.accent,
+                            shape: BoxShape.circle,
+                            border: Border.all(color: Colors.black, width: 2),
+                          ),
+                          child: const Icon(Icons.photo_camera_rounded,
+                              size: 14, color: Colors.white),
+                        ),
+                      ),
+                    ],
+                  ),
                 ),
               ),
               const SizedBox(height: 8),
@@ -111,7 +175,7 @@ class ProfileView extends StatelessWidget {
         if (appState.showBrought) ...[
           Text('Historique de ce que j\'ai ramené', style: tt.titleSmall),
           if (history.isEmpty) const Padding(padding: EdgeInsets.all(8), child: Text('Rien pour le moment.')),
-          for (final h in history) Padding(padding: const EdgeInsets.symmetric(vertical: 2), child: Text(h)),
+          _BroughtHistory(history),
           const SizedBox(height: 12),
         ],
         if (appState.showRatings) ...[
@@ -205,6 +269,37 @@ class _AccountCardState extends State<_AccountCard> {
             ),
         ]),
       ),
+    );
+  }
+}
+
+/// Historique de ce que j'ai ramené : quelques lignes, puis « Voir plus » affiche tout.
+class _BroughtHistory extends StatefulWidget {
+  const _BroughtHistory(this.items);
+  final List<String> items;
+  @override
+  State<_BroughtHistory> createState() => _BroughtHistoryState();
+}
+
+class _BroughtHistoryState extends State<_BroughtHistory> {
+  static const _few = 4;
+  bool _all = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final items = widget.items;
+    final shown = _all ? items : items.take(_few).toList();
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        for (final h in shown)
+          Padding(padding: const EdgeInsets.symmetric(vertical: 2), child: Text(h)),
+        if (items.length > _few)
+          TextButton(
+            onPressed: () => setState(() => _all = !_all),
+            child: Text(_all ? 'Voir moins' : 'Voir plus (${items.length - _few})'),
+          ),
+      ],
     );
   }
 }

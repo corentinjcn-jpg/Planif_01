@@ -160,7 +160,7 @@ class _SectionTitle extends StatelessWidget {
   Widget build(BuildContext context) {
     final tt = Theme.of(context).textTheme;
     return Row(children: [
-      Icon(icon, size: 20, color: AppColors.accentText),
+      Icon(icon, size: 20, color: Theme.of(context).colorScheme.tertiary),
       const SizedBox(width: 8),
       Text(title, style: tt.titleMedium),
       const SizedBox(width: 8),
@@ -195,10 +195,10 @@ class _EmptyPlaylist extends StatelessWidget {
             height: 64,
             decoration: BoxDecoration(
               shape: BoxShape.circle,
-              color: AppColors.accent.withValues(alpha: 0.18),
-              border: Border.all(color: AppColors.accent.withValues(alpha: 0.5)),
+              color: Theme.of(context).colorScheme.primary.withValues(alpha: 0.18),
+              border: Border.all(color: Theme.of(context).colorScheme.primary.withValues(alpha: 0.5)),
             ),
-            child: const Icon(Icons.music_note_rounded, size: 30, color: AppColors.accentText),
+            child: Icon(Icons.music_note_rounded, size: 30, color: Theme.of(context).colorScheme.tertiary),
           ),
           const SizedBox(height: 14),
           Text('Pas encore de musique ajoutée', style: tt.titleMedium),
@@ -231,10 +231,10 @@ class _Cover extends StatelessWidget {
       height: size,
       decoration: BoxDecoration(
         borderRadius: BorderRadius.circular(10),
-        gradient: const LinearGradient(
+        gradient: LinearGradient(
           begin: Alignment.topLeft,
           end: Alignment.bottomRight,
-          colors: [AppColors.accent, AppColors.accentDeep],
+          colors: [Theme.of(context).colorScheme.primary, Theme.of(context).colorScheme.secondary],
         ),
       ),
       child: Icon(Icons.music_note_rounded, color: Colors.white70, size: size * 0.5),
@@ -416,12 +416,22 @@ class _SearchSheetState extends State<_SearchSheet> {
     _req++;
     FocusScope.of(context).unfocus();
     _c.clear();
+    final local = searchLocal(g, limit: 40);
     setState(() {
       _genre = g;
-      _results = searchLocal(g, limit: 40);
+      _results = local;
       _loading = false;
       _offline = false;
     });
+    // Le catalogue local n'a pas de pochettes : on les récupère (1 requête par artiste).
+    _addCovers(local, g);
+  }
+
+  Future<void> _addCovers(List<Track> local, String g) async {
+    final id = _req;
+    final withCovers = await withArtwork(local);
+    if (!mounted || id != _req || _genre != g) return;
+    setState(() => _results = withCovers);
   }
 
   @override
@@ -430,10 +440,16 @@ class _SearchSheetState extends State<_SearchSheet> {
     final q = _c.text.trim();
     final media = MediaQuery.of(context);
 
+    // Avec le clavier, la feuille garde une hauteur raisonnable (au lieu de monter jusqu'en haut
+    // de l'écran) : on retire d'abord la place du clavier, puis on prend une partie du reste.
+    final keyboard = media.viewInsets.bottom;
+    final sheetHeight = keyboard > 0
+        ? (media.size.height - keyboard - media.padding.top) * 0.80
+        : media.size.height * 0.78;
     return Padding(
-      padding: EdgeInsets.only(bottom: media.viewInsets.bottom),
+      padding: EdgeInsets.only(bottom: keyboard),
       child: SizedBox(
-        height: media.size.height * 0.78,
+        height: sheetHeight,
         child: Column(children: [
           Padding(
             padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
@@ -552,7 +568,7 @@ class _SearchSheetState extends State<_SearchSheet> {
         overflow: TextOverflow.ellipsis,
       ),
       trailing: added
-          ? const Icon(Icons.check_circle_rounded, color: AppColors.accentText)
+          ? Icon(Icons.check_circle_rounded, color: Theme.of(context).colorScheme.tertiary)
           : const Icon(Icons.add_circle_outline_rounded),
       onTap: added ? null : () => _add(t),
     );

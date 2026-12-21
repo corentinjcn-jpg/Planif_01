@@ -75,6 +75,88 @@ class PartyEvent {
   final Uint8List? thumb;
 }
 
+/// Demande d'ami. Le document s'appelle `<expéditeur>_<destinataire>` : impossible d'en
+/// créer deux pour la même paire dans le même sens. Les amis = demandes « acceptées ».
+class FriendRequest {
+  FriendRequest({
+    required this.id,
+    required this.from,
+    required this.to,
+    required this.fromName,
+    required this.toName,
+    required this.status,
+    required this.at,
+    this.answeredAt,
+  });
+
+  final String id;
+  final String from;
+  final String to;
+  final String fromName;
+  final String toName;
+
+  /// 'pending' | 'accepted' | 'declined'
+  final String status;
+
+  /// Envoi (millisecondes) et réponse (millisecondes, null tant qu'il n'y en a pas).
+  final int at;
+  final int? answeredAt;
+
+  bool get pending => status == 'pending';
+  bool get accepted => status == 'accepted';
+  bool get declined => status == 'declined';
+
+  factory FriendRequest.fromDoc(DocumentSnapshot<Map<String, dynamic>> d) {
+    final m = d.data() ?? <String, dynamic>{};
+    return FriendRequest(
+      id: d.id,
+      from: (m['from'] as String?) ?? '',
+      to: (m['to'] as String?) ?? '',
+      fromName: (m['fn'] as String?) ?? 'Quelqu\'un',
+      toName: (m['tn'] as String?) ?? 'Quelqu\'un',
+      status: (m['st'] as String?) ?? 'pending',
+      at: (m['at'] as num?)?.toInt() ?? 0,
+      answeredAt: (m['rat'] as num?)?.toInt(),
+    );
+  }
+}
+
+/// Invitation à une soirée envoyée à un ami. Document `<expéditeur>_<destinataire>_<soirée>`.
+class PartyInvite {
+  PartyInvite({
+    required this.id,
+    required this.from,
+    required this.to,
+    required this.fromName,
+    required this.partyId,
+    required this.partyName,
+    required this.code,
+    required this.at,
+  });
+  final String id;
+  final String from;
+  final String to;
+  final String fromName;
+  final String partyId;
+  final String partyName;
+  final String code;
+  final int at;
+
+  factory PartyInvite.fromDoc(DocumentSnapshot<Map<String, dynamic>> d) {
+    final m = d.data() ?? <String, dynamic>{};
+    return PartyInvite(
+      id: d.id,
+      from: (m['from'] as String?) ?? '',
+      to: (m['to'] as String?) ?? '',
+      fromName: (m['fn'] as String?) ?? 'Quelqu\'un',
+      partyId: (m['pid'] as String?) ?? '',
+      partyName: (m['pn'] as String?) ?? 'une soirée',
+      code: (m['c'] as String?) ?? '',
+      at: (m['at'] as num?)?.toInt() ?? 0,
+    );
+  }
+}
+
 class PhotoMeta {
   PhotoMeta({required this.id, required this.by, required this.at, required this.thumb});
   final String id;
@@ -109,6 +191,114 @@ class FirebaseCloud {
     displayName = name;
     await FirebaseAuth.instance.currentUser?.updateDisplayName(name);
   }
+
+  // ------------------------------------------------------------------
+  //  Photo de profil : petite miniature (≈ 8 Ko) dans users/<uid>, visible des autres membres
+  // ------------------------------------------------------------------
+
+  Future<void> setProfilePhoto(Uint8List? bytes) => _db.collection('users').doc(uid).set({
+        'ph': bytes == null ? FieldValue.delete() : Blob(bytes),
+        'n': displayName,
+      }, SetOptions(merge: true));
+
+  Future<Uint8List?> fetchProfilePhoto(String id) async {
+    final d = await _db.collection('users').doc(id).get();
+    final b = d.data()?['ph'];
+    return b is Blob ? b.bytes : null;
+  }
+
+  /// Quelques miniatures au hasard parmi les dernières photos d'une soirée (accueil › Album).
+  Future<List<Uint8List>> randomPhotoThumbs(String pid, int n) async {
+    final s = await _party(pid)
+        .collection('photos')
+        .orderBy('at', descending: true)
+        .limit(12)
+        .get();
+    final all = <Uint8List>[
+      for (final d in s.docs)
+        if (d.data()['th'] is Blob) (d.data()['th'] as Blob).bytes,
+    ]..shuffle();
+    return all.take(n).toList();
+  }
+
+  // ------------------------------------------------------------------
+  //  Amis : demandes envoyées / reçues (enregistrées sur le compte, pas sur l'appareil)
+  // ------------------------------------------------------------------
+
+  CollectionReference<Map<String, dynamic>> get _requests => _db.collection('friendRequests');
+
+  /// Toutes mes demandes : celles que j'ai reçues ET celles que j'ai envoyées.
+  Stream<List<FriendRequest>> watchFriendRequests() {
+    final ctrl = StreamController<List<FriendRequest>>();
+    StreamSubscription<dynamic>? a;
+    StreamSubscription<dynamic>? b;
+    var received = <FriendRequest>[];
+    var sent = <FriendRequest>[];
+    void emit() => ctrl.add([...received, ...sent]);
+    List<FriendRequest> convert(QuerySnapshot<Map<String, dynamic>> s) =>
+        [for (final d in s.docs) FriendRequest.fromDoc(d)];
+
+    ctrl.onListen = () {
+      a = _requests.where('to', isEqualTo: uid).snapshots().listen((s) {
+        received = convert(s);
+        emit();
+      }, onError: (Object e) => ctrl.addError(e));
+      b = _requests.where('from', isEqualTo: uid).snapshots().listen((s) {
+        sent = convert(s);
+        emit();
+      }, onError: (Object e) => ctrl.addError(e));
+    };
+    ctrl.onCancel = () async {
+      await a?.cancel();
+      await b?.cancel();
+    };
+    return ctrl.stream;
+  }
+
+  /// Envoie (ou renvoie, après un refus) une demande d'ami.
+  Future<void> sendFriendRequest(String toId, String toName, String myName) =>
+      _requests.doc('${uid}_$toId').set({
+        'from': uid,
+        'to': toId,
+        'fn': myName,
+        'tn': toName,
+        'st': 'pending',
+        'at': DateTime.now().millisecondsSinceEpoch,
+      });
+
+  /// Accepter ou refuser une demande reçue.
+  Future<void> answerFriendRequest(String id, bool accept) => _requests.doc(id).update({
+        'st': accept ? 'accepted' : 'declined',
+        'rat': DateTime.now().millisecondsSinceEpoch,
+      });
+
+  /// Annuler une demande envoyée, ou retirer un ami (supprime la demande).
+  Future<void> deleteFriendRequest(String id) => _requests.doc(id).delete();
+
+  // ------------------------------------------------------------------
+  //  Invitations à une soirée (envoyées à un ami, reçues dans les notifications)
+  // ------------------------------------------------------------------
+
+  CollectionReference<Map<String, dynamic>> get _invites => _db.collection('partyInvites');
+
+  /// Les invitations que j'ai reçues.
+  Stream<List<PartyInvite>> watchPartyInvites() => _invites
+      .where('to', isEqualTo: uid)
+      .snapshots()
+      .map((s) => [for (final d in s.docs) PartyInvite.fromDoc(d)]);
+
+  Future<void> sendPartyInvite(String toId, Party p, String myName) =>
+      _invites.doc('${uid}_${toId}_${p.id}').set({
+        'from': uid,
+        'to': toId,
+        'fn': myName,
+        'pid': p.id,
+        'pn': p.name,
+        'c': p.code,
+        'at': DateTime.now().millisecondsSinceEpoch,
+      });
+
+  Future<void> deletePartyInvite(String id) => _invites.doc(id).delete();
 
   // ------------------------------------------------------------------
   //  Soirées
@@ -162,7 +352,7 @@ class FirebaseCloud {
   /// Création : le document de la soirée + le « code » qui permet de la retrouver.
   Future<void> createParty(String pid, Map<String, dynamic> fields) async {
     final batch = _db.batch();
-    batch.set(_party(pid), {...fields, 'pc': 0, 'pg': false});
+    batch.set(_party(pid), {...fields, 'pc': 0, 'pg': false, 'lc': 0});
     batch.set(_db.collection('codes').doc(fields['c'] as String), {'p': pid});
     await batch.commit();
   }
@@ -227,7 +417,11 @@ class FirebaseCloud {
   Future<void> sendMessage(String pid, String tid, String text) {
     final t = text.length > kMaxMessageChars ? text.substring(0, kMaxMessageChars) : text;
     // 3 champs seulement : auteur, texte, date serveur.
-    return _msgs(pid, tid).add({'u': uid, 'x': t, 'at': FieldValue.serverTimestamp()});
+    // + un compteur sur la soirée : les autres savent qu'il y a du nouveau (messages non lus)
+    final batch = _db.batch();
+    batch.set(_msgs(pid, tid).doc(), {'u': uid, 'x': t, 'at': FieldValue.serverTimestamp()});
+    batch.update(_party(pid), {'lc': FieldValue.increment(1)});
+    return batch.commit();
   }
 
   Future<void> _deleteAll(CollectionReference<Map<String, dynamic>> c) async {

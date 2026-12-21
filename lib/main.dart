@@ -4,6 +4,9 @@ import 'app_state.dart';
 import 'cloud/cloud.dart';
 import 'announcements.dart';
 import 'config.dart';
+import 'invite.dart';
+import 'package:app_links/app_links.dart';
+import 'local_notifications.dart';
 import 'notifications.dart';
 import 'screens/home_screen.dart';
 import 'theme/app_theme.dart';
@@ -22,8 +25,22 @@ Future<void> main() async {
       debugPrint('Firebase indisponible : $e');
     }
   }
+  // Liens d'invitation : appli ouverte par un lien, ou lien reçu pendant qu'elle tourne.
+  try {
+    if (kIsWeb) {
+      handleInviteUri(Uri.base);
+    } else {
+      final links = AppLinks();
+      final first = await links.getInitialLink();
+      if (first != null) handleInviteUri(first);
+      links.uriLinkStream.listen(handleInviteUri);
+    }
+  } catch (e) {
+    debugPrint('Liens d\'invitation : $e');
+  }
   if (kEnableNotifications) {
     try {
+      notifications = LocalNotificationService();
       await notifications.init();
     } catch (e) {
       debugPrint('Notifications indisponibles : $e');

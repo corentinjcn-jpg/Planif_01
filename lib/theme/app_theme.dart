@@ -1,6 +1,8 @@
 import 'dart:ui';
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
+import 'party_themes.dart';
+import 'theme_art.dart';
 
 /// Palette « Crimson Noir » : noir bleuté #02060E, rouge cramoisi #C50337,
 /// surfaces vitrées discrètes.
@@ -23,32 +25,39 @@ class AppColors {
   static const sheet = Color(0xFF0B0B0B);
 }
 
-const _scheme = ColorScheme(
+ColorScheme _schemeFor(PartyPalette pal, {bool photo = false}) => ColorScheme(
   brightness: Brightness.dark,
-  primary: AppColors.accent,
+  primary: pal.accent,
   onPrimary: AppColors.onAccent,
-  primaryContainer: Color(0xFF5A0B22),
+  primaryContainer: pal.container,
   onPrimaryContainer: AppColors.text,
-  secondary: AppColors.accentDeep,
+  secondary: pal.accentDeep,
   onSecondary: AppColors.onAccent,
-  secondaryContainer: Color(0x26FFFFFF),
+  secondaryContainer: const Color(0x26FFFFFF),
   onSecondaryContainer: AppColors.text,
-  tertiary: Color(0xFFFF8FA8),
+  tertiary: pal.accentText,
   onTertiary: AppColors.onAccent,
-  error: Color(0xFFFFB4AB),
-  onError: Color(0xFF3A0A0A),
+  error: const Color(0xFFFFB4AB),
+  onError: const Color(0xFF3A0A0A),
   surface: Colors.black,
   onSurface: AppColors.text,
   onSurfaceVariant: AppColors.muted,
-  surfaceContainerHighest: Color(0x1FFFFFFF),
-  surfaceContainerHigh: Color(0x1AFFFFFF),
-  surfaceContainer: Color(0x14FFFFFF),
-  surfaceContainerLow: Color(0x0FFFFFFF),
+  // sur une image de fond : surfaces sombres et opaques à moitié, pour que tout reste lisible
+  surfaceContainerHighest:
+      photo ? Color.alphaBlend(const Color(0x1AFFFFFF), pal.cardFill) : const Color(0x1FFFFFFF),
+  surfaceContainerHigh:
+      photo ? Color.alphaBlend(const Color(0x14FFFFFF), pal.cardFill) : const Color(0x1AFFFFFF),
+  surfaceContainer: photo ? pal.cardFill : const Color(0x14FFFFFF),
+  surfaceContainerLow: photo ? pal.cardFill : const Color(0x0FFFFFFF),
   outline: AppColors.muted,
-  outlineVariant: Color(0x1FFFFFFF),
+  outlineVariant: const Color(0x1FFFFFFF),
 );
 
-ThemeData buildAppTheme() {
+/// [palette] : thème graphique d'une soirée (null = thème d'origine de l'appli).
+ThemeData buildAppTheme([PartyPalette? palette]) {
+  final pal = palette ?? kPartyThemes[0];
+  final photo = palette != null; // thème de soirée (style complet)
+  final fill = photo ? pal.cardFill : AppColors.glassFill;
   final base = ThemeData(brightness: Brightness.dark, useMaterial3: true);
   final text = GoogleFonts.manropeTextTheme(base.textTheme).apply(
     bodyColor: AppColors.text,
@@ -56,13 +65,14 @@ ThemeData buildAppTheme() {
   );
 
   final glassShape = RoundedRectangleBorder(
-    borderRadius: BorderRadius.circular(22),
-    side: const BorderSide(color: AppColors.glassBorder),
+    borderRadius: BorderRadius.circular(photo ? pal.cardRadius : 22),
+    side: BorderSide(color: photo ? pal.border : AppColors.glassBorder),
   );
-  final pill = RoundedRectangleBorder(borderRadius: BorderRadius.circular(999));
+  final pill =
+      RoundedRectangleBorder(borderRadius: BorderRadius.circular(photo ? pal.buttonRadius : 999));
 
   return base.copyWith(
-    colorScheme: _scheme,
+    colorScheme: _schemeFor(pal, photo: photo),
     textTheme: text.copyWith(
       titleLarge: text.titleLarge?.copyWith(fontWeight: FontWeight.w700),
       titleMedium: text.titleMedium?.copyWith(fontWeight: FontWeight.w700),
@@ -90,7 +100,7 @@ ThemeData buildAppTheme() {
       titleTextStyle: text.titleLarge?.copyWith(fontSize: 24, fontWeight: FontWeight.w700),
     ),
     cardTheme: CardThemeData(
-      color: AppColors.glassFill,
+      color: fill,
       elevation: 0,
       shadowColor: Colors.transparent,
       surfaceTintColor: Colors.transparent,
@@ -104,7 +114,7 @@ ThemeData buildAppTheme() {
     iconTheme: const IconThemeData(color: AppColors.muted),
     filledButtonTheme: FilledButtonThemeData(
       style: FilledButton.styleFrom(
-        backgroundColor: AppColors.accent,
+        backgroundColor: pal.accent,
         foregroundColor: AppColors.onAccent,
         minimumSize: const Size(0, 48),
         padding: const EdgeInsets.symmetric(horizontal: 22),
@@ -118,7 +128,7 @@ ThemeData buildAppTheme() {
         minimumSize: const Size(0, 48),
         padding: const EdgeInsets.symmetric(horizontal: 22),
         side: const BorderSide(color: AppColors.glassBorder),
-        backgroundColor: AppColors.glassFill,
+        backgroundColor: photo ? pal.cardFill : AppColors.glassFill,
         shape: pill,
         textStyle: text.labelLarge?.copyWith(fontWeight: FontWeight.w600),
       ),
@@ -131,7 +141,7 @@ ThemeData buildAppTheme() {
       ),
     ),
     floatingActionButtonTheme: FloatingActionButtonThemeData(
-      backgroundColor: AppColors.accent,
+      backgroundColor: pal.accent,
       foregroundColor: AppColors.onAccent,
       elevation: 0,
       focusElevation: 0,
@@ -142,7 +152,7 @@ ThemeData buildAppTheme() {
     ),
     inputDecorationTheme: InputDecorationTheme(
       filled: true,
-      fillColor: AppColors.glassFill,
+      fillColor: photo ? pal.cardFill : AppColors.glassFill,
       hintStyle: const TextStyle(color: AppColors.muted),
       contentPadding: const EdgeInsets.symmetric(horizontal: 18, vertical: 16),
       border: OutlineInputBorder(
@@ -155,18 +165,18 @@ ThemeData buildAppTheme() {
       ),
       focusedBorder: OutlineInputBorder(
         borderRadius: BorderRadius.circular(16),
-        borderSide: const BorderSide(color: AppColors.accent, width: 1.2),
+        borderSide: BorderSide(color: pal.accent, width: 1.2),
       ),
     ),
     chipTheme: ChipThemeData(
-      backgroundColor: AppColors.glassFill,
-      selectedColor: const Color(0xFF5A0B22),
-      secondarySelectedColor: const Color(0xFF5A0B22),
+      backgroundColor: photo ? pal.cardFill : AppColors.glassFill,
+      selectedColor: pal.container,
+      secondarySelectedColor: pal.container,
       side: const BorderSide(color: AppColors.glassBorder),
       shape: pill,
       labelStyle: text.labelLarge?.copyWith(color: AppColors.text),
       secondaryLabelStyle: text.labelLarge?.copyWith(color: AppColors.text),
-      checkmarkColor: AppColors.accentText,
+      checkmarkColor: pal.accentText,
       showCheckmark: false,
     ),
     segmentedButtonTheme: SegmentedButtonThemeData(
@@ -174,7 +184,7 @@ ThemeData buildAppTheme() {
         side: const WidgetStatePropertyAll(BorderSide(color: AppColors.glassBorder)),
         shape: WidgetStatePropertyAll(pill),
         backgroundColor: WidgetStateProperty.resolveWith((s) =>
-            s.contains(WidgetState.selected) ? AppColors.accent : AppColors.glassFill),
+            s.contains(WidgetState.selected) ? pal.accent : AppColors.glassFill),
         foregroundColor: WidgetStateProperty.resolveWith((s) =>
             s.contains(WidgetState.selected) ? AppColors.onAccent : AppColors.text),
       ),
@@ -183,19 +193,19 @@ ThemeData buildAppTheme() {
       thumbColor: WidgetStateProperty.resolveWith((s) =>
           s.contains(WidgetState.selected) ? AppColors.onAccent : AppColors.muted),
       trackColor: WidgetStateProperty.resolveWith((s) =>
-          s.contains(WidgetState.selected) ? AppColors.accent : AppColors.glassFillStrong),
+          s.contains(WidgetState.selected) ? pal.accent : AppColors.glassFillStrong),
       trackOutlineColor: const WidgetStatePropertyAll(Colors.transparent),
     ),
-    sliderTheme: const SliderThemeData(
-      activeTrackColor: AppColors.accent,
+    sliderTheme: SliderThemeData(
+      activeTrackColor: pal.accent,
       inactiveTrackColor: AppColors.glassFillStrong,
-      thumbColor: AppColors.accent,
-      valueIndicatorColor: AppColors.accent,
+      thumbColor: pal.accent,
+      valueIndicatorColor: pal.accent,
       valueIndicatorTextStyle: TextStyle(color: AppColors.onAccent),
     ),
     checkboxTheme: CheckboxThemeData(
       fillColor: WidgetStateProperty.resolveWith(
-          (s) => s.contains(WidgetState.selected) ? AppColors.accent : Colors.transparent),
+          (s) => s.contains(WidgetState.selected) ? pal.accent : Colors.transparent),
       checkColor: const WidgetStatePropertyAll(AppColors.onAccent),
       side: const BorderSide(color: AppColors.muted),
     ),
@@ -221,17 +231,17 @@ ThemeData buildAppTheme() {
       headerBackgroundColor: Colors.transparent,
       headerForegroundColor: AppColors.text,
       shape: glassShape,
-      todayBorder: const BorderSide(color: AppColors.accent),
+      todayBorder: BorderSide(color: pal.accent),
     ),
     timePickerTheme: TimePickerThemeData(
       backgroundColor: AppColors.sheet,
       shape: glassShape,
       dialBackgroundColor: AppColors.glassFillStrong,
-      dialHandColor: AppColors.accent,
+      dialHandColor: pal.accent,
       hourMinuteColor: WidgetStateColor.resolveWith((s) =>
-          s.contains(WidgetState.selected) ? AppColors.accent : AppColors.glassFillStrong),
+          s.contains(WidgetState.selected) ? pal.accent : AppColors.glassFillStrong),
       dayPeriodColor: WidgetStateColor.resolveWith((s) =>
-          s.contains(WidgetState.selected) ? AppColors.accent : Colors.transparent),
+          s.contains(WidgetState.selected) ? pal.accent : Colors.transparent),
       dayPeriodBorderSide: const BorderSide(color: AppColors.glassBorder),
     ),
     dialogTheme: DialogThemeData(
@@ -281,27 +291,29 @@ class AppBackground extends StatelessWidget {
 /// Le dégradé du fond (aussi utilisé derrière les pages qui glissent, pour
 /// qu'elles soient pleines et ne laissent plus voir la page d'avant).
 class AppGradient extends StatelessWidget {
-  const AppGradient({super.key, this.child});
+  const AppGradient({super.key, this.child, this.palette});
   final Widget? child;
 
+  /// Thème graphique d'une soirée (null = fond d'origine).
+  final PartyPalette? palette;
+
   @override
-  Widget build(BuildContext context) => DecoratedBox(
-        decoration: const BoxDecoration(
-          gradient: LinearGradient(
-            begin: Alignment.topCenter,
-            end: Alignment.bottomCenter,
-            // rouge → noir (haut → milieu), puis noir → rouge (milieu → bas)
-            colors: [
-              AppColors.bgBottom,
-              AppColors.bgTop,
-              AppColors.bgTop,
-              AppColors.bgBottom,
-            ],
-            stops: [0, 0.45, 0.55, 1],
-          ),
+  Widget build(BuildContext context) {
+    final edge = palette?.bgEdge ?? AppColors.bgBottom;
+    final center = palette?.bgCenter ?? AppColors.bgTop;
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        gradient: LinearGradient(
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          // couleur → noir (haut → milieu), puis noir → couleur (milieu → bas)
+          colors: [edge, center, center, edge],
+          stops: const [0, 0.45, 0.55, 1],
         ),
-        child: child,
-      );
+      ),
+      child: child,
+    );
+  }
 }
 
 /// Surface sobre (voile blanc très léger + fine bordure), avec un petit
@@ -311,14 +323,19 @@ class Glass extends StatefulWidget {
     super.key,
     required this.child,
     this.padding = const EdgeInsets.all(16),
-    this.radius = 22,
+    this.radius,
     this.onTap,
     this.selected = false,
     this.blur = false,
+    this.palette,
   });
   final Widget child;
   final EdgeInsetsGeometry padding;
-  final double radius;
+
+  /// Thème d'une soirée : la carte prend son style (fond, bordure, arrondi) et son dessin.
+  /// Sans ce paramètre, la carte reprend le style du thème de la page où elle se trouve.
+  final PartyPalette? palette;
+  final double? radius;
   final VoidCallback? onTap;
   final bool selected;
 
@@ -335,24 +352,52 @@ class _GlassState extends State<Glass> {
 
   @override
   Widget build(BuildContext context) {
-    final r = BorderRadius.circular(widget.radius);
+    final pal = widget.palette ?? PartyLook.maybeOf(context);
+    final r = BorderRadius.circular(widget.radius ?? pal?.cardRadius ?? 22);
+    final cs = Theme.of(context).colorScheme;
+    final Color fill = pal == null
+        ? (widget.selected ? cs.surfaceContainerHigh : cs.surfaceContainerLow)
+        : (widget.selected
+            ? Color.alphaBlend(const Color(0x1AFFFFFF), pal.cardFill)
+            : pal.cardFill);
+    final Color border = pal == null
+        ? (widget.selected ? cs.primary.withValues(alpha: 0.6) : AppColors.glassBorder)
+        : (widget.selected ? pal.accentText : pal.border);
+
+    Widget content = InkWell(
+      borderRadius: r,
+      onTap: widget.onTap,
+      child: Padding(padding: widget.padding, child: widget.child),
+    );
+    if (widget.palette != null) {
+      // carte de l'accueil : le dessin du thème en fond, adouci pour que le texte reste lisible
+      content = Stack(children: [
+        Positioned.fill(child: IgnorePointer(child: ThemeArt(widget.palette!, strength: 0.85))),
+        const Positioned.fill(
+          child: IgnorePointer(
+            child: DecoratedBox(
+              decoration: BoxDecoration(
+                gradient: LinearGradient(
+                  begin: Alignment.centerLeft,
+                  end: Alignment.centerRight,
+                  colors: [Color(0x66000000), Color(0x1A000000)],
+                ),
+              ),
+            ),
+          ),
+        ),
+        content,
+      ]);
+    }
     final surface = Material(
       color: Colors.transparent,
       child: Ink(
         decoration: BoxDecoration(
           borderRadius: r,
-          color: Colors.white.withValues(alpha: widget.selected ? 0.10 : 0.06),
-          border: Border.all(
-            color: widget.selected
-                ? AppColors.accent.withValues(alpha: 0.6)
-                : AppColors.glassBorder,
-          ),
+          color: fill,
+          border: Border.all(color: border),
         ),
-        child: InkWell(
-          borderRadius: r,
-          onTap: widget.onTap,
-          child: Padding(padding: widget.padding, child: widget.child),
-        ),
+        child: content,
       ),
     );
     final box = ClipRRect(
@@ -420,4 +465,61 @@ class PlusButton extends StatelessWidget {
         ),
         child: Icon(icon, size: size * 0.6, color: Colors.white),
       );
+}
+
+
+final Map<int, ThemeData> _themeCache = {};
+
+/// Thème Material d'une palette de soirée (mis en cache : la construction est coûteuse).
+ThemeData themeForPalette(PartyPalette p) => _themeCache.putIfAbsent(p.id, () => buildAppTheme(p));
+
+/// Style du thème de la soirée affiché, pour que les cartes (Glass) de la page en prennent
+/// le fond, la bordure et l'arrondi.
+class PartyLook extends InheritedWidget {
+  const PartyLook({super.key, required this.palette, required super.child});
+  final PartyPalette palette;
+
+  static PartyPalette? maybeOf(BuildContext context) =>
+      context.dependOnInheritedWidgetOfExactType<PartyLook>()?.palette;
+
+  @override
+  bool updateShouldNotify(PartyLook old) => old.palette.id != palette.id;
+}
+
+/// Habille une page avec le thème d'une soirée : couleurs, boutons, cartes, onglets et
+/// dessin de fond (formes vectorielles du thème) avec un voile léger pour la lisibilité.
+class PartyThemed extends StatelessWidget {
+  const PartyThemed({super.key, required this.palette, required this.child});
+  final PartyPalette palette;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    return Theme(
+      data: themeForPalette(palette),
+      child: PartyLook(
+        palette: palette,
+        child: Stack(
+          children: [
+            Positioned.fill(child: ThemeArt(palette)),
+            // voile : un peu plus sombre en haut (titre) et en bas, pour que tout reste lisible
+            const Positioned.fill(
+              child: IgnorePointer(
+                child: DecoratedBox(
+                  decoration: BoxDecoration(
+                    gradient: LinearGradient(
+                      begin: Alignment.topCenter,
+                      end: Alignment.bottomCenter,
+                      colors: [Color(0x66000000), Color(0x1A000000), Color(0x59000000)],
+                    ),
+                  ),
+                ),
+              ),
+            ),
+            Positioned.fill(child: child),
+          ],
+        ),
+      ),
+    );
+  }
 }

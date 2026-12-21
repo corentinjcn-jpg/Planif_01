@@ -56,6 +56,7 @@ Map<String, dynamic> encodeParty(Party p) {
     'tv': p.thresholdVotes,
     'pv': p.playlistVisible,
     'su': p.surprise,
+    'th': p.themeId,
     'mids': [for (final m in p.members) m.id],
     'mem': {
       for (final m in p.members) m.id: {'n': m.name, 'a': m.isAdmin}
@@ -106,6 +107,7 @@ void applyParty(Party p, Map<String, dynamic> m) {
   p.thresholdVotes = (m['tv'] as num?)?.toInt() ?? 5;
   p.playlistVisible = m['pv'] != false;
   p.surprise = m['su'] == true;
+  p.themeId = (m['th'] as num?)?.toInt() ?? 0;
 
   // Membres (dans l'ordre de `mids`)
   final mem = (m['mem'] as Map?) ?? const {};
@@ -174,6 +176,7 @@ void applyExtras(Party p, Map<String, dynamic> m, {Uint8List? thumb, String meId
   final arb = m['arb'];
   p.archivedManual = arb is Map ? arb[meId] as bool? : null;
   p.photoCount = (m['pc'] as num?)?.toInt() ?? 0;
+  p.chatCount = (m['lc'] as num?)?.toInt() ?? 0;
   p.chatPurged = m['pg'] == true;
   p.coverThumb = thumb;
 }

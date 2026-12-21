@@ -7,6 +7,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'cloud/cloud.dart';
 import 'cloud/party_codec.dart';
 import 'config.dart';
+import 'inbox.dart';
 import 'models.dart';
 import 'notifications.dart';
 
@@ -19,7 +20,7 @@ final AppState appState = AppState();
 
 class AppState extends ChangeNotifier {
   AppState() {
-    friendNicknameOf = (id) => _friends[id];
+    friendNicknameOf = (id) => _nicks[id];
     if (kDemoData) _seed();
   }
 
@@ -81,48 +82,390 @@ class AppState extends ChangeNotifier {
     notifyListeners();
   }
 
-  // ---------- Amis (ajoutés à la main) ----------
+  // ---------- Amis : demandes envoyées / acceptées (enregistrées sur le compte) ----------
+  //
+  // Un ami = une demande « acceptée » dans Firestore (collection friendRequests) : on ne peut
+  // plus redemander quelqu'un déjà ami, et la liste suit le compte d'un téléphone à l'autre.
+  // Seuls les SURNOMS restent sur l'appareil.
+
+  /// Mes demandes (reçues et envoyées), mises à jour en direct.
+  List<FriendRequest> requests = [];
+  StreamSubscription<List<FriendRequest>>? _reqSub;
 
   /// id de l'ami -> surnom ('' = pas de surnom). Gardé sur l'appareil.
-  final Map<String, String> _friends = {};
+  final Map<String, String> _nicks = {};
 
-  bool isFriend(String id) => _friends.containsKey(id);
+  /// Notifications déjà vues (pastille rouge) / déjà envoyées au téléphone.
+  final Set<String> _seen = {};
+  final Set<String> _notified = {};
+
+  /// Notifications que j'ai effacées (sur cet appareil).
+  final Set<String> _dismissed = {};
+
+  /// Messages non lus : soirée -> nombre de messages déjà lus / déjà annoncés au téléphone.
+  final Map<String, int> _chatSeen = {};
+  final Map<String, int> _chatNotified = {};
+
+  /// Soirée dont le chat est ouvert à l'écran (pas de notification pour elle).
+  String? openChatPartyId;
+
+  /// Invitations reçues à des soirées.
+  List<PartyInvite> invites = [];
+  StreamSubscription<List<PartyInvite>>? _inviteSub;
+  Future<void> _localReady = Future<void>.value();
+
+  bool isFriend(String id) => requests.any((r) => r.accepted && (r.from == id || r.to == id));
 
   /// Surnom donné à cet ami ('' s'il n'en a pas).
-  String nicknameOf(String id) => _friends[id] ?? '';
+  String nicknameOf(String id) => _nicks[id] ?? '';
 
-  void addFriend(String id) {
-    if (id == me.id || _friends.containsKey(id)) return;
-    _friends[id] = '';
-    _saveFriends();
-    notifyListeners();
+  /// La demande qui me lie à [id] (acceptée > en attente > refusée), ou null.
+  FriendRequest? requestWith(String id) {
+    FriendRequest? best;
+    for (final r in requests) {
+      if (r.from != id && r.to != id) continue;
+      if (r.accepted) return r;
+      if (r.pending || best == null) best = r;
+    }
+    return best;
   }
 
-  void removeFriend(String id) {
-    if (_friends.remove(id) == null) return;
-    _saveFriends();
-    notifyListeners();
+  /// Demande [id] en ami. Retourne le message à afficher.
+  Future<String> requestFriend(String id, String name) async {
+    final c = cloud;
+    if (c == null) return 'Connecte-toi pour ajouter des amis.';
+    if (id == me.id) return 'C\'est toi !';
+    final ex = requestWith(id);
+    if (ex != null) {
+      if (ex.accepted) return 'Vous êtes déjà amis.';
+      if (ex.pending && ex.from == me.id) return 'Ta demande est déjà envoyée.';
+      if (ex.pending && ex.to == me.id) {
+        // cette personne m'avait déjà demandé : on accepte directement
+        await acceptRequest(ex);
+        return 'Vous êtes maintenant amis.';
+      }
+    }
+    try {
+      await c.sendFriendRequest(id, name, me.name);
+      return 'Demande envoyée à $name.';
+    } catch (e) {
+      debugPrint('demande d\'ami : $e');
+      return 'Envoi impossible, réessaie.';
+    }
+  }
+
+  Future<void> acceptRequest(FriendRequest r) async {
+    try {
+      await cloud?.answerFriendRequest(r.id, true);
+    } catch (e) {
+      debugPrint('accepter : $e');
+    }
+  }
+
+  Future<void> declineRequest(FriendRequest r) async {
+    try {
+      await cloud?.answerFriendRequest(r.id, false);
+    } catch (e) {
+      debugPrint('refuser : $e');
+    }
+  }
+
+  /// Annule une demande envoyée.
+  Future<void> cancelRequest(FriendRequest r) async {
+    try {
+      await cloud?.deleteFriendRequest(r.id);
+    } catch (e) {
+      debugPrint('annuler : $e');
+    }
+  }
+
+  /// Retire un ami (supprime la demande acceptée : plus amis ni pour lui ni pour toi).
+  Future<void> removeFriend(String id) async {
+    final accepted = requests.where((r) => r.accepted && (r.from == id || r.to == id)).toList();
+    if (accepted.isEmpty) return;
+    _nicks.remove(id);
+    _saveLocal();
+    for (final r in accepted) {
+      try {
+        await cloud?.deleteFriendRequest(r.id);
+      } catch (e) {
+        debugPrint('retirer : $e');
+      }
+    }
   }
 
   /// Renomme un ami (partout : chat, participants…). Vide = nom d'origine.
   void renameFriend(String id, String nickname) {
-    if (!_friends.containsKey(id)) return;
-    _friends[id] = nickname.trim();
-    _saveFriends();
+    if (!isFriend(id)) return;
+    _nicks[id] = nickname.trim();
+    _saveLocal();
     notifyListeners();
   }
 
-  String get _friendsKey => 'friends_${me.id}';
+  /// Mes amis, ceux avec qui j'ai le plus de soirées en premier.
+  List<({String id, String name, String realName, int common})> get friendsList {
+    final out = <({String id, String name, String realName, int common})>[];
+    for (final r in requests) {
+      if (!r.accepted) continue;
+      final id = r.from == me.id ? r.to : r.from;
+      final name = r.from == me.id ? r.toName : r.fromName;
+      final nick = _nicks[id] ?? '';
+      final common =
+          parties.where((q) => q.isMember(me.id) && q.isMember(id)).length;
+      out.add((id: id, name: nick.isEmpty ? name : nick, realName: name, common: common));
+    }
+    out.sort((a, b) {
+      final c = b.common.compareTo(a.common);
+      return c != 0 ? c : a.name.toLowerCase().compareTo(b.name.toLowerCase());
+    });
+    return out;
+  }
 
-  /// Recharge les amis du compte courant (appelé au démarrage et à la connexion).
-  Future<void> loadFriends() async {
+  /// Demandes reçues en attente de ma réponse.
+  List<FriendRequest> get pendingReceived =>
+      requests.where((r) => r.pending && r.to == me.id).toList()
+        ..sort((a, b) => b.at.compareTo(a.at));
+
+  /// Demandes que j'ai envoyées (en attente, acceptées ou refusées), les plus récentes d'abord.
+  List<FriendRequest> get sentRequests =>
+      requests.where((r) => r.from == me.id).toList()
+        ..sort((a, b) => (b.answeredAt ?? b.at).compareTo(a.answeredAt ?? a.at));
+
+  // ---------- Notifications (clic sur le logo) ----------
+
+  /// Une réponse à une demande d'ami reste 24 h dans les notifications, puis disparaît.
+  static const _answerLife = Duration(hours: 24);
+
+  bool _fresh(FriendRequest r) {
+    final t = r.answeredAt ?? r.at;
+    return DateTime.now().millisecondsSinceEpoch - t < _answerLife.inMilliseconds;
+  }
+
+  /// Tout ce que j'ai reçu, la plus récente d'abord : demandes d'ami (et leurs réponses,
+  /// 24 h seulement), invitations à une soirée, et UNE ligne par soirée ayant des messages non lus.
+  List<InboxItem> get inbox {
+    final out = <InboxItem>[];
+    for (final r in requests) {
+      InboxItem? it;
+      if (r.to == me.id) {
+        if (r.pending || _fresh(r)) {
+          it = InboxItem(
+              id: 'in_${r.id}_${r.at}', kind: InboxKind.friendRequest, request: r, time: r.at);
+        }
+      } else if (r.from == me.id && !r.pending && _fresh(r)) {
+        it = InboxItem(
+            id: 'out_${r.id}_${r.answeredAt ?? 0}',
+            kind: InboxKind.friendAnswer,
+            request: r,
+            time: r.answeredAt ?? r.at);
+      }
+      if (it != null && !_dismissed.contains(it.id)) out.add(it);
+    }
+    for (final v in invites) {
+      if (parties.any((p) => p.id == v.partyId && p.isMember(me.id))) continue; // déjà dedans
+      final id = 'inv_${v.id}_${v.at}';
+      if (_dismissed.contains(id)) continue;
+      out.add(InboxItem(id: id, kind: InboxKind.partyInvite, invite: v, time: v.at));
+    }
+    for (final p in myParties) {
+      final n = unreadChat(p);
+      if (n > 0) {
+        out.add(InboxItem(
+            id: 'chat_${p.id}',
+            kind: InboxKind.chat,
+            party: p,
+            unread: n,
+            time: DateTime.now().millisecondsSinceEpoch));
+      }
+    }
+    out.sort((a, b) => b.time.compareTo(a.time));
+    return out;
+  }
+
+  /// Une notification compte dans la pastille tant qu'on n'a pas ouvert l'onglet
+  /// (et une demande à laquelle j'ai déjà répondu ne compte plus).
+  bool isUnread(InboxItem n) {
+    if (n.kind == InboxKind.chat) return true; // jusqu'à ce que les messages soient lus
+    if (_seen.contains(n.id)) return false;
+    if (n.kind == InboxKind.friendRequest && !n.request!.pending) return false;
+    return true;
+  }
+
+  /// Nombre affiché dans la pastille rouge (0 = pas de pastille) : demandes et invitations
+  /// pas encore vues + messages non lus (l'affichage passe à « 9+ » au-delà de 9).
+  int get unreadCount =>
+      inbox.where((n) => n.kind != InboxKind.chat && isUnread(n)).length + totalUnreadChat;
+
+  /// Appelé quand on ouvre l'onglet : la pastille des demandes / invitations disparaît.
+  void markInboxSeen() {
+    var changed = false;
+    for (final n in inbox) {
+      if (n.kind == InboxKind.chat) continue;
+      if (_seen.add(n.id)) changed = true;
+    }
+    if (changed) {
+      _saveLocal();
+      notifyListeners();
+    }
+  }
+
+  /// Efface une notification déjà vue (impossible tant qu'une demande attend ma réponse).
+  void dismissInbox(InboxItem n) {
+    if (n.kind == InboxKind.chat) return;
+    if (n.kind == InboxKind.friendRequest && n.request!.pending) return;
+    _dismissed.add(n.id);
+    if (n.kind == InboxKind.partyInvite) {
+      cloud?.deletePartyInvite(n.invite!.id).catchError((Object e) => debugPrint('invit : $e'));
+    }
+    _saveLocal();
+    notifyListeners();
+  }
+
+  /// Efface toutes les notifications qu'on peut effacer.
+  void dismissAllInbox() {
+    for (final n in inbox.toList()) {
+      if (n.kind == InboxKind.chat) continue;
+      if (n.kind == InboxKind.friendRequest && n.request!.pending) continue;
+      _dismissed.add(n.id);
+      if (n.kind == InboxKind.partyInvite) {
+        cloud?.deletePartyInvite(n.invite!.id).catchError((Object e) => debugPrint('invit : $e'));
+      }
+    }
+    _saveLocal();
+    notifyListeners();
+  }
+
+  // ---------- Invitations à une soirée ----------
+
+  Future<void> sendInvite(String friendId, Party p) async {
+    try {
+      await cloud?.sendPartyInvite(friendId, p, me.name);
+    } catch (e) {
+      debugPrint('invitation : $e');
+    }
+  }
+
+  /// Rejoint la soirée d'une invitation. Retourne une erreur, ou null.
+  Future<String?> acceptInvite(PartyInvite v) async {
+    final err = await joinByCodeRemote(v.code);
+    if (err == null || err.startsWith('Tu fais déjà')) {
+      cloud?.deletePartyInvite(v.id).catchError((Object e) => debugPrint('invit : $e'));
+      return null;
+    }
+    return err;
+  }
+
+  // ---------- Messages non lus ----------
+
+  int unreadChat(Party p) {
+    final seen = _chatSeen[p.id];
+    if (seen == null) return 0;
+    return max(0, p.chatCount - seen);
+  }
+
+  int get totalUnreadChat => myParties.fold(0, (a, p) => a + unreadChat(p));
+
+  /// Le chat de la soirée est à l'écran : tout est lu.
+  void markChatRead(Party p) {
+    if (_chatSeen[p.id] == p.chatCount && _chatNotified[p.id] == p.chatCount) return;
+    _chatSeen[p.id] = p.chatCount;
+    _chatNotified[p.id] = p.chatCount;
+    _saveLocal();
+    notifyListeners();
+  }
+
+  /// Au premier passage d'une soirée on ne compte pas son passé ; ensuite, UNE notification
+  /// par soirée (qui se met à jour) dès qu'il y a du nouveau, jamais une par personne.
+  void _chatCheck(Party p) {
+    if (!p.isMember(me.id)) return;
+    _chatSeen.putIfAbsent(p.id, () => p.chatCount);
+    _chatNotified.putIfAbsent(p.id, () => p.chatCount);
+    if (openChatPartyId == p.id) {
+      _chatSeen[p.id] = p.chatCount;
+      _chatNotified[p.id] = p.chatCount;
+      return;
+    }
+    final n = unreadChat(p);
+    if (n > 0 && p.chatCount > (_chatNotified[p.id] ?? 0)) {
+      _chatNotified[p.id] = p.chatCount;
+      _saveLocal();
+      if (kEnableNotifications) {
+        notifications
+            .showChatSummary(party: p, unread: n)
+            .catchError((Object e) => debugPrint('notif : $e'));
+      }
+    }
+  }
+
+  Future<void> _onRequests(List<FriendRequest> list) async {
+    await _localReady; // on connaît ce qui a déjà été vu / envoyé avant de décider
+    requests = list;
+    notifyListeners();
+    _pushSystemNotifications();
+  }
+
+  /// Une notification sur le téléphone pour chaque nouveauté (une seule fois chacune).
+  void _pushSystemNotifications() {
+    if (!kEnableNotifications) return;
+    var changed = false;
+    for (final n in inbox) {
+      if (n.kind == InboxKind.chat) continue; // les messages ont leur propre notification
+      if (!isUnread(n) || !_notified.add(n.id)) continue;
+      changed = true;
+      notifications
+          .showInfo(id: n.id.hashCode & 0x7fffffff, title: n.title, body: n.body)
+          .catchError((Object e) => debugPrint('notif : $e'));
+    }
+    if (changed) _saveLocal();
+  }
+
+  String get _friendsKey => 'friends_${me.id}';
+  String get _seenKey => 'notif_seen_${me.id}';
+  String get _doneKey => 'notif_done_${me.id}';
+  String get _dismissedKey => 'notif_dismissed_${me.id}';
+  String get _chatSeenKey => 'chat_seen_${me.id}';
+  String get _chatNotifiedKey => 'chat_notified_${me.id}';
+
+  /// Recharge les surnoms et l'état des notifications du compte courant
+  /// (appelé au démarrage et à la connexion).
+  Future<void> loadFriends() {
+    _localReady = _loadLocal();
+    return _localReady;
+  }
+
+  Future<void> _loadLocal() async {
     try {
       final sp = await SharedPreferences.getInstance();
       final raw = sp.getString(_friendsKey);
-      _friends.clear();
+      _nicks.clear();
       if (raw != null) {
         final m = jsonDecode(raw) as Map<String, dynamic>;
-        m.forEach((k, v) => _friends[k] = (v as String?) ?? '');
+        m.forEach((k, v) => _nicks[k] = (v as String?) ?? '');
+      }
+      _seen
+        ..clear()
+        ..addAll(sp.getStringList(_seenKey) ?? const []);
+      _notified
+        ..clear()
+        ..addAll(sp.getStringList(_doneKey) ?? const []);
+      _dismissed
+        ..clear()
+        ..addAll(sp.getStringList(_dismissedKey) ?? const []);
+      void loadMap(String key, Map<String, int> into) {
+        into.clear();
+        final r = sp.getString(key);
+        if (r == null) return;
+        (jsonDecode(r) as Map<String, dynamic>).forEach((k, v) => into[k] = (v as num).toInt());
+      }
+
+      loadMap(_chatSeenKey, _chatSeen);
+      loadMap(_chatNotifiedKey, _chatNotified);
+      // soirées déjà chargées avant la lecture du disque : on ne compte pas leur passé
+      for (final p in parties) {
+        if (p.isMember(me.id)) {
+          _chatSeen.putIfAbsent(p.id, () => p.chatCount);
+          _chatNotified.putIfAbsent(p.id, () => p.chatCount);
+        }
       }
       notifyListeners();
     } catch (e) {
@@ -130,10 +473,17 @@ class AppState extends ChangeNotifier {
     }
   }
 
-  Future<void> _saveFriends() async {
+  Future<void> _saveLocal() async {
     try {
       final sp = await SharedPreferences.getInstance();
-      await sp.setString(_friendsKey, jsonEncode(_friends));
+      await sp.setString(_friendsKey, jsonEncode(_nicks));
+      // on garde seulement les 300 plus récents pour ne pas gonfler
+      List<String> cap(Set<String> s) => s.length <= 300 ? s.toList() : s.toList().sublist(s.length - 300);
+      await sp.setStringList(_seenKey, cap(_seen));
+      await sp.setStringList(_doneKey, cap(_notified));
+      await sp.setStringList(_dismissedKey, cap(_dismissed));
+      await sp.setString(_chatSeenKey, jsonEncode(_chatSeen));
+      await sp.setString(_chatNotifiedKey, jsonEncode(_chatNotified));
     } catch (e) {
       debugPrint('Amis : $e');
     }
@@ -231,6 +581,13 @@ class AppState extends ChangeNotifier {
     loadFriends();
     _sub = c.watchParties().listen(_onPartyEvents,
         onError: (Object e) => debugPrint('Firestore : $e'));
+    _reqSub = c.watchFriendRequests().listen(_onRequests,
+        onError: (Object e) => debugPrint('Amis (Firestore) : $e'));
+    _inviteSub = c.watchPartyInvites().listen((l) {
+      invites = l;
+      notifyListeners();
+      _pushSystemNotifications();
+    }, onError: (Object e) => debugPrint('Invitations : $e'));
     notifyListeners();
   }
 
@@ -247,6 +604,15 @@ class AppState extends ChangeNotifier {
   void _resetRemote() {
     _sub?.cancel();
     _sub = null;
+    _reqSub?.cancel();
+    _reqSub = null;
+    _inviteSub?.cancel();
+    _inviteSub = null;
+    invites = [];
+    requests = [];
+    _photos.clear();
+    _photoLoading.clear();
+    albumThumbs = [];
     _syncTimer?.cancel();
     parties.clear();
     _known.clear();
@@ -278,6 +644,7 @@ class AppState extends ChangeNotifier {
   void _syncNow() {
     final c = cloud;
     if (c == null) return;
+    _syncReminders(); // ce que j'ai ramené / ma note ont pu changer
     for (final p in parties.toList()) {
       final fields = encodeParty(p);
       final enc = jsonEncode(fields);
@@ -325,6 +692,7 @@ class AppState extends ChangeNotifier {
         if (!e.pending) applyParty(p, e.data);
       }
       applyExtras(p, e.data, thumb: e.thumb, meId: me.id);
+      _chatCheck(p);
       if (idx < 0 || !e.pending) _known[e.id] = jsonEncode(encodeParty(p));
       changed = true;
       _purgeIfNeeded(p);
@@ -332,6 +700,7 @@ class AppState extends ChangeNotifier {
     if (changed) {
       notifyListeners();
       _syncReminders();
+      _scheduleAlbum();
     }
   }
 
@@ -354,6 +723,87 @@ class AppState extends ChangeNotifier {
     });
   }
 
+  // ---------- Photos de profil ----------
+
+  /// id -> miniature (null = pas de photo). Chargées à la demande, gardées en mémoire.
+  final Map<String, Uint8List?> _photos = {};
+  final Set<String> _photoLoading = {};
+
+  /// Photo de profil de [id] (null si aucune ou pas encore chargée : l'écran se met à jour tout seul).
+  Uint8List? avatarOf(String id) {
+    if (_photos.containsKey(id)) return _photos[id];
+    final c = cloud;
+    if (c != null && _photoLoading.add(id)) {
+      c.fetchProfilePhoto(id).then((b) {
+        _photos[id] = b;
+        _photoLoading.remove(id);
+        notifyListeners();
+      }).catchError((Object e) {
+        _photoLoading.remove(id);
+        debugPrint('photo de profil : $e');
+      });
+    }
+    return null;
+  }
+
+  /// Change (ou retire, avec null) MA photo de profil.
+  Future<void> setMyPhoto(Uint8List? bytes) async {
+    _photos[me.id] = bytes;
+    notifyListeners();
+    try {
+      await cloud?.setProfilePhoto(bytes);
+    } catch (e) {
+      debugPrint('photo de profil : $e');
+    }
+  }
+
+  // ---------- Album de l'accueil : photos au hasard de mes soirées ----------
+
+  /// Miniatures affichées dans le collage « Album » (tirées au hasard à chaque lancement).
+  List<Uint8List> albumThumbs = [];
+  Timer? _albumTimer;
+  bool _albumBusy = false;
+
+  void _scheduleAlbum() {
+    if (albumThumbs.isNotEmpty || cloud == null) return;
+    _albumTimer?.cancel();
+    // on laisse arriver toutes les soirées avant de choisir
+    _albumTimer = Timer(const Duration(milliseconds: 1500), _loadAlbum);
+  }
+
+  Future<void> _loadAlbum() async {
+    final c = cloud;
+    if (c == null || _albumBusy || albumThumbs.isNotEmpty) return;
+    final withPhotos = myParties.where((p) => p.photoCount > 0).toList()..shuffle(_rng);
+    if (withPhotos.isEmpty) return;
+    _albumBusy = true;
+    try {
+      final picked = withPhotos.take(3).toList();
+      final per = picked.length == 1 ? 4 : 2;
+      final out = <Uint8List>[];
+      for (final p in picked) {
+        out.addAll(await c.randomPhotoThumbs(p.id, per));
+      }
+      out.shuffle(_rng);
+      albumThumbs = out.take(4).toList();
+      notifyListeners();
+    } catch (e) {
+      debugPrint('album : $e');
+    } finally {
+      _albumBusy = false;
+    }
+  }
+
+  // ---------- Invitation par lien ----------
+
+  /// Code reçu par un lien d'invitation, en attente d'être utilisé (voir invite.dart).
+  String? pendingJoinCode;
+
+  void receiveInviteCode(String code) {
+    pendingJoinCode = code;
+    notifyListeners();
+  }
+
   // ---------- Soirées ----------
 
   Party createParty({
@@ -367,6 +817,7 @@ class AppState extends ChangeNotifier {
     int thresholdVotes = 5,
     bool playlistVisible = true,
     bool surprise = false,
+    int themeId = 0,
   }) {
     final p = Party(
       id: nextId(),
@@ -382,6 +833,7 @@ class AppState extends ChangeNotifier {
       thresholdVotes: thresholdVotes,
       playlistVisible: playlistVisible,
       surprise: surprise,
+      themeId: themeId,
     );
     p.members.add(me);
     // Fils créés automatiquement avec chaque groupe
@@ -516,6 +968,12 @@ class AppState extends ChangeNotifier {
     if (c != null) {
       // Firebase : le message part dans Firestore, l'écran le reçoit en direct.
       c.sendMessage(p.id, t.id, msg).catchError((Object e) => debugPrint('message : $e'));
+      // mon propre message n'est pas « non lu » pour moi
+      final seen = _chatSeen[p.id];
+      if (seen != null && seen >= p.chatCount) {
+        _chatSeen[p.id] = seen + 1;
+        _chatNotified[p.id] = seen + 1;
+      }
       return;
     }
     t.messages.add(ChatMessage(authorId: me.id, text: msg));
