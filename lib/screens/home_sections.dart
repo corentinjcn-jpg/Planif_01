@@ -181,7 +181,7 @@ class AlbumSection extends StatelessWidget {
           context, MaterialPageRoute(builder: (_) => const AlbumsScreen())),
       child: Column(
         children: [
-          Text('Album', style: tt.titleMedium?.copyWith(fontSize: 15)),
+          Text('Album', style: tt.titleMedium?.copyWith(fontSize: 21.5)),
           const SizedBox(height: 6),
           const Expanded(child: PhotoCollage()),
         ],

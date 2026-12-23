@@ -190,17 +190,20 @@ class _Tile extends StatelessWidget {
                 child: FilledButton(
                   style: FilledButton.styleFrom(minimumSize: const Size(0, 40)),
                   onPressed: () async {
+                    // pris avant l'attente : la ligne disparaît dès que l'invitation est acceptée
+                    final nav = Navigator.of(context);
+                    final messenger = ScaffoldMessenger.of(context);
+                    final sheet = ModalRoute.of(context);
+                    final code = item.invite!.code;
                     final err = await appState.acceptInvite(item.invite!);
-                    if (!context.mounted) return;
                     if (err != null) {
-                      snack(context, err);
+                      messenger.showSnackBar(SnackBar(content: Text(err)));
                       return;
                     }
-                    final m = appState.parties.where((p) => p.code == item.invite!.code);
+                    final m = appState.parties.where((p) => p.code == code);
                     if (m.isEmpty) return;
-                    Navigator.pop(context);
-                    Navigator.push(context,
-                        MaterialPageRoute(builder: (_) => PartyScreen(party: m.first, welcome: true)));
+                    if (sheet != null && sheet.isActive) nav.removeRoute(sheet);
+                    nav.push(MaterialPageRoute(builder: (_) => PartyScreen(party: m.first, welcome: true)));
                   },
                   child: const Text('Rejoindre la soirée'),
                 ),

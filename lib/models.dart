@@ -134,6 +134,7 @@ class Party {
     this.maxPeople,
     this.visibility = PartyVisibility.private,
     this.locationHidden = false,
+    this.hiddenUntil,
     this.playlistMode = PlaylistMode.organizer,
     this.thresholdVotes = 5,
     this.playlistVisible = true,
@@ -158,6 +159,11 @@ class Party {
   int? maxPeople;
   PartyVisibility visibility;
   bool locationHidden;
+
+  /// Fin du masquage de l'adresse (null = jusqu'à ce que l'organisateur l'enlève).
+  DateTime? hiddenUntil;
+  bool get isLocationHidden =>
+      locationHidden && (hiddenUntil == null || DateTime.now().isBefore(hiddenUntil!));
   PlaylistMode playlistMode;
   int thresholdVotes;
   bool playlistVisible;
@@ -207,7 +213,7 @@ class Party {
   bool isAdmin(String id) =>
       id == organizerId || members.any((m) => m.id == id && m.isAdmin);
   bool canSeeLocation(String id) =>
-      !locationHidden || isAdmin(id) || locationApproved.contains(id);
+      !isLocationHidden || isAdmin(id) || locationApproved.contains(id);
 
   String nameOf(String id) {
     for (final m in members) {

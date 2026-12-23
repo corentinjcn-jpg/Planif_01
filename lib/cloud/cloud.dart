@@ -196,6 +196,12 @@ class FirebaseCloud {
   //  Photo de profil : petite miniature (≈ 8 Ko) dans users/<uid>, visible des autres membres
   // ------------------------------------------------------------------
 
+  Future<Map<String, dynamic>?> loadState() async =>
+      (await _db.collection('users').doc(uid).collection('private').doc('state').get()).data();
+
+  Future<void> saveState(Map<String, dynamic> m) =>
+      _db.collection('users').doc(uid).collection('private').doc('state').set(m);
+
   Future<void> setProfilePhoto(Uint8List? bytes) => _db.collection('users').doc(uid).set({
         'ph': bytes == null ? FieldValue.delete() : Blob(bytes),
         'n': displayName,
@@ -424,6 +430,31 @@ class FirebaseCloud {
     return batch.commit();
   }
 
+  Future<String> addVoice(String pid, Uint8List bytes) async {
+    final d = _party(pid).collection('audio').doc();
+    await d.set({'u': uid, 'd': Blob(bytes)});
+    return d.id;
+  }
+
+  Future<Uint8List?> voice(String pid, String id) async {
+    final b = (await _party(pid).collection('audio').doc(id).get()).data()?['d'];
+    return b is Blob ? b.bytes : null;
+  }
+
+  Future<void> setTyping(String pid, String tid, bool on) {
+    final d = _party(pid).collection('typing').doc(uid);
+    return on ? d.set({'t': tid, 'at': DateTime.now().millisecondsSinceEpoch}) : d.delete();
+  }
+
+  Stream<List<String>> typing(String pid, String tid) =>
+      _party(pid).collection('typing').snapshots().map((s) => [
+            for (final d in s.docs)
+              if (d.id != uid &&
+                  d.data()['t'] == tid &&
+                  DateTime.now().millisecondsSinceEpoch - (d.data()['at'] as num) < 30000)
+                d.id
+          ]);
+
   Future<void> _deleteAll(CollectionReference<Map<String, dynamic>> c) async {
     const chunk = 400; // limite Firestore : 500 opérations par lot
     while (true) {
@@ -442,6 +473,7 @@ class FirebaseCloud {
 
   /// Supprime TOUS les messages de la soirée (les photos ne sont pas touchées).
   Future<void> purgeChat(Party p) async {
+    await _deleteAll(_party(p.id).collection('audio'));
     for (final t in p.threads) {
       await _deleteAll(_msgs(p.id, t.id));
     }
@@ -525,6 +557,7 @@ class FirebaseCloud {
     }
     await _deleteAll(_party(p.id).collection('photos'));
     await _deleteAll(_party(p.id).collection('photoData'));
+    await _deleteAll(_party(p.id).collection('audio'));
     await _db.collection('codes').doc(p.code).delete();
     await _party(p.id).delete();
   }

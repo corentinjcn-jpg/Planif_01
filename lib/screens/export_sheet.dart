@@ -32,32 +32,21 @@ class _ExportSheet extends StatefulWidget {
 class _ExportSheetState extends State<_ExportSheet> {
   bool _busy = false;
   String? _error;
-  String? _link; // dernier lien Soundiiz (pour le copier à la main)
+  String? _link; // lien Soundiiz prêt à ouvrir
 
-  Future<void> _soundiiz() async {
+  /// Étape 1 : demander le lien à Soundiiz.
+  Future<void> _prepare() async {
     setState(() {
       _busy = true;
       _error = null;
     });
     try {
       final link = await createSoundiizLink(widget.party.name, widget.tracks);
-      _link = link;
       if (!mounted) return;
-      // Toujours sur le site web (jamais dans l'appli Deezer / Spotify) :
-      // page intégrée sur téléphone, navigateur sur ordinateur.
-      final ok = await openWebLink(context, link, title: 'Export de la playlist');
-      if (!mounted) return;
-      if (ok) {
-        setState(() => _busy = false);
-      } else {
-        // Navigateur introuvable : on copie le lien pour le coller soi-même.
-        await Clipboard.setData(ClipboardData(text: link));
-        if (!mounted) return;
-        setState(() {
-          _busy = false;
-          _error = 'Impossible d\'ouvrir le navigateur. Le lien a été copié : colle-le dans ton navigateur.';
-        });
-      }
+      setState(() {
+        _busy = false;
+        _link = link;
+      });
     } on ExportException catch (e) {
       if (!mounted) return;
       setState(() {
@@ -71,6 +60,19 @@ class _ExportSheetState extends State<_ExportSheet> {
         _error = 'Une erreur est survenue. Essaie la copie de la liste ci-dessous.';
       });
     }
+  }
+
+  /// Étape 2 : ouvrir le lien. Appelée directement par un toucher, sinon certains
+  /// navigateurs bloquent la nouvelle fenêtre.
+  Future<void> _open() async {
+    final link = _link!;
+    setState(() => _error = null);
+    final ok = await openWebLink(link);
+    if (ok || !mounted) return;
+    await Clipboard.setData(ClipboardData(text: link));
+    if (!mounted) return;
+    setState(() => _error =
+        'Impossible d\'ouvrir le navigateur. Le lien a été copié : colle-le dans ton navigateur.');
   }
 
   void _copy(String text, String done) {
@@ -99,14 +101,18 @@ class _ExportSheetState extends State<_ExportSheet> {
 
             // ---------- Option principale ----------
             FilledButton.icon(
-              onPressed: _busy ? null : _soundiiz,
+              onPressed: _busy ? null : (_link == null ? _prepare : _open),
               icon: _busy
                   ? const SizedBox(
                       width: 18,
                       height: 18,
                       child: CircularProgressIndicator(strokeWidth: 2))
-                  : const Icon(Icons.library_music_rounded),
-              label: Text(_busy ? 'Préparation du lien…' : 'Envoyer vers Deezer, Spotify…'),
+                  : Icon(_link == null
+                      ? Icons.library_music_rounded
+                      : Icons.open_in_browser_rounded),
+              label: Text(_busy
+                  ? 'Préparation du lien…'
+                  : (_link == null ? 'Envoyer vers Deezer, Spotify…' : 'Ouvrir Soundiiz')),
               style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(52)),
             ),
             const SizedBox(height: 8),
@@ -119,7 +125,8 @@ class _ExportSheetState extends State<_ExportSheet> {
             if (_link != null) ...[
               const SizedBox(height: 10),
               Text(
-                  'Si la page ne s\'affiche pas, copie le lien et colle-le dans ton navigateur.',
+                  'Lien prêt (valable 24 h). Si la page ne s\'affiche pas, copie-le et colle-le '
+                  'dans Chrome ou Safari.',
                   style: tt.bodySmall?.copyWith(color: AppColors.muted)),
               const SizedBox(height: 8),
               OutlinedButton.icon(

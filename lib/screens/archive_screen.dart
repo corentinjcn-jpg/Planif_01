@@ -196,7 +196,7 @@ class _CollectionCard extends StatelessWidget {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      Text(party.name,
+                      Text('${party.name} · ${party.nameOf(party.organizerId)}',
                           maxLines: 2,
                           overflow: TextOverflow.ellipsis,
                           style: tt.titleMedium?.copyWith(fontSize: 16, color: Colors.white)),

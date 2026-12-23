@@ -1,6 +1,7 @@
 import 'dart:typed_data';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:gal/gal.dart';
 import 'package:image/image.dart' as img;
 import 'package:image_picker/image_picker.dart';
 import '../app_state.dart';
@@ -8,6 +9,8 @@ import '../cloud/cloud.dart';
 import '../config.dart';
 import '../models.dart';
 import '../theme/app_theme.dart';
+import '../theme/party_themes.dart';
+import '../theme/theme_art.dart';
 import '../utils.dart';
 import '../widgets.dart';
 
@@ -34,12 +37,187 @@ class CloudAlbumsScreen extends StatelessWidget {
               : ListView(
                   padding: const EdgeInsets.fromLTRB(12, 4, 12, 32),
                   children: [
-                    for (var i = 0; i < albums.length; i++)
-                      _PartyAlbum(party: albums[i], initiallyOpen: i == 0),
+                    for (final party in albums) _AlbumCard(party: party),
+                    if (albums.any((p) => p.photoCount > 0)) ...[
+                      const SizedBox(height: 16),
+                      Center(
+                        child: IconButton.filled(
+                          tooltip: 'Photos au hasard',
+                          iconSize: 30,
+                          icon: const Icon(Icons.shuffle_rounded),
+                          onPressed: () => Navigator.push(
+                              context,
+                              MaterialPageRoute<void>(
+                                  builder: (_) => RandomPhotosScreen(parties: albums))),
+                        ),
+                      ),
+                    ],
                   ],
                 ),
         );
       },
+    );
+  }
+}
+
+/// Une soirée dans la liste des albums, habillée avec le thème choisi pour elle.
+class _AlbumCard extends StatelessWidget {
+  const _AlbumCard({required this.party});
+  final Party party;
+
+  @override
+  Widget build(BuildContext context) {
+    final pal = paletteOf(party.themeId);
+    final radius = BorderRadius.circular(pal?.cardRadius ?? 18);
+    final thumb = party.coverThumb;
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 10),
+      child: ClipRRect(
+        borderRadius: radius,
+        child: Stack(children: [
+          if (pal != null) Positioned.fill(child: ThemeArt(pal, strength: 0.7)),
+          Material(
+            color: pal?.cardFill.withValues(alpha: 0.45) ?? AppColors.glassFillStrong,
+            shape: RoundedRectangleBorder(
+                borderRadius: radius,
+                side: BorderSide(color: pal?.border ?? AppColors.glassBorder)),
+            child: ListTile(
+              contentPadding: const EdgeInsets.fromLTRB(16, 8, 12, 8),
+              leading: thumb == null
+                  ? null
+                  : ClipRRect(
+                      borderRadius: BorderRadius.circular(10),
+                      child: Image.memory(thumb,
+                          width: 52, height: 52, fit: BoxFit.cover, gaplessPlayback: true)),
+              title: Text(party.name),
+              subtitle: Text('${party.photoCount} photo(s) · ${fmtDate(party.date)}'),
+              trailing:
+                  Icon(Icons.chevron_right_rounded, color: pal?.accentText ?? AppColors.muted),
+              onTap: () => openPartyAlbum(context, party),
+            ),
+          ),
+        ]),
+      ),
+    );
+  }
+}
+
+/// La page d'une soirée avec toutes ses photos, dans son thème.
+void openPartyAlbum(BuildContext context, Party party) {
+  final pal = paletteOf(party.themeId);
+  final page = Scaffold(
+      appBar: AppBar(title: Text(party.name)),
+      body: SafeArea(child: ListView(children: [partyPhotos(party)])));
+  Navigator.push(
+      context,
+      MaterialPageRoute<void>(
+          builder: (_) => pal == null ? page : PartyThemed(palette: pal, child: page)));
+}
+
+/// Enregistre toutes les photos d'une soirée dans un album du téléphone.
+Future<void> downloadAlbum(BuildContext context, Party party) async {
+  final c = cloud;
+  if (c == null) return;
+  try {
+    if (!await Gal.hasAccess(toAlbum: true) && !await Gal.requestAccess(toAlbum: true)) {
+      if (context.mounted) snack(context, 'Autorise l\'accès aux photos pour télécharger.');
+      return;
+    }
+    final photos = await c.photos(party.id).first;
+    photos.sort((a, b) => a.at.compareTo(b.at)); // de la plus ancienne à la plus récente
+    final d = party.date;
+    final album = 'Planif - ${party.name} ${d.day}-${d.month}-${d.year}'
+        .replaceAll(RegExp(r'[\\/:*?"<>|]'), ' ');
+    var ok = 0;
+    for (var i = 0; i < photos.length; i++) {
+      if (context.mounted) snack(context, 'Téléchargement ${i + 1} / ${photos.length}…');
+      final bytes = await c.photoFull(party.id, photos[i].id);
+      if (bytes == null) continue;
+      await Gal.putImageBytes(bytes,
+          album: album, name: 'planif_${(i + 1).toString().padLeft(3, '0')}');
+      ok++;
+    }
+    if (context.mounted) snack(context, '$ok photo(s) dans l\'album « $album »');
+  } catch (e) {
+    debugPrint('téléchargement : $e');
+    if (context.mounted) snack(context, 'Téléchargement interrompu, réessaie.');
+  }
+}
+
+/// Mode aléatoire : des photos de toutes les soirées, à faire glisser.
+class RandomPhotosScreen extends StatefulWidget {
+  const RandomPhotosScreen({super.key, required this.parties});
+  final List<Party> parties;
+  @override
+  State<RandomPhotosScreen> createState() => _RandomPhotosScreenState();
+}
+
+class _RandomPhotosScreenState extends State<RandomPhotosScreen> {
+  /// Une case par photo, mélangées : (soirée, rang de la photo).
+  late final List<(Party, int)> _slots = [
+    for (final p in widget.parties)
+      for (var i = 0; i < p.photoCount; i++) (p, i),
+  ]..shuffle();
+
+  // Les listes et les images sont gardées pour ne pas les relire à chaque glissement.
+  final Map<String, Future<List<PhotoMeta>>> _lists = {};
+  final Map<String, Future<(PhotoMeta, Uint8List)?>> _loaded = {};
+
+  Future<(PhotoMeta, Uint8List)?> _load(Party p, int i) =>
+      _loaded.putIfAbsent('${p.id}/$i', () async {
+        final list = await _lists.putIfAbsent(p.id, () => cloud!.photos(p.id).first);
+        if (list.isEmpty) return null;
+        final meta = list[i % list.length];
+        return (meta, await cloud!.photoFull(p.id, meta.id) ?? meta.thumb);
+      });
+
+  @override
+  Widget build(BuildContext context) {
+    final tt = Theme.of(context).textTheme;
+    return Scaffold(
+      appBar: AppBar(title: const Text('Au hasard')),
+      body: PageView.builder(
+        itemCount: _slots.length,
+        itemBuilder: (context, index) {
+          final (party, i) = _slots[index];
+          return FutureBuilder<(PhotoMeta, Uint8List)?>(
+            future: _load(party, i),
+            builder: (context, snap) {
+              if (snap.connectionState != ConnectionState.done) {
+                return const Center(child: CircularProgressIndicator());
+              }
+              final data = snap.data;
+              if (data == null) return const Center(child: Text('Photo indisponible.'));
+              final (meta, bytes) = data;
+              final n = party.members.length;
+              return SafeArea(
+                child: Column(children: [
+                  Expanded(
+                      child: Center(
+                          child: Image.memory(bytes, fit: BoxFit.contain, gaplessPlayback: true))),
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(16, 10, 16, 12),
+                    child: Column(children: [
+                      Text(party.name, textAlign: TextAlign.center, style: tt.titleMedium),
+                      const SizedBox(height: 4),
+                      Text(
+                          '${fmtDate(party.date)} · $n participant${n > 1 ? 's' : ''}'
+                          '\nEnvoyée par ${party.nameOf(meta.by)}',
+                          textAlign: TextAlign.center,
+                          style: tt.bodySmall?.copyWith(color: AppColors.muted)),
+                      const SizedBox(height: 8),
+                      FilledButton.tonal(
+                        onPressed: () => openPartyAlbum(context, party),
+                        child: const Text('Voir toutes les photos de la soirée'),
+                      ),
+                    ]),
+                  ),
+                ]),
+              );
+            },
+          );
+        },
+      ),
     );
   }
 }
@@ -86,11 +264,19 @@ class _PartyAlbumState extends State<_PartyAlbum> {
             alignment: Alignment.centerLeft,
             child: Padding(
               padding: const EdgeInsets.only(left: 4, bottom: 6),
-              child: FilledButton.tonalIcon(
-                onPressed: () => addPhotos(context, party),
-                icon: const Icon(Icons.add_a_photo_outlined, size: 18),
-                label: const Text('Ajouter des photos'),
-              ),
+              child: Wrap(spacing: 8, runSpacing: 6, children: [
+                FilledButton.tonalIcon(
+                  onPressed: () => addPhotos(context, party),
+                  icon: const Icon(Icons.add_a_photo_outlined, size: 18),
+                  label: const Text('Ajouter des photos'),
+                ),
+                if (!kIsWeb && party.photoCount > 0)
+                  OutlinedButton.icon(
+                    onPressed: () => downloadAlbum(context, party),
+                    icon: const Icon(Icons.download_rounded, size: 18),
+                    label: const Text('Télécharger l\'album'),
+                  ),
+              ]),
             ),
           ),
           if (_photos != null)
@@ -143,6 +329,11 @@ class _PartyAlbumState extends State<_PartyAlbum> {
 // ---------------------------------------------------------------------
 
 Future<void> addPhotos(BuildContext context, Party party) async {
+  if (DateTime.now().isAfter(party.date.add(const Duration(days: 7)))) {
+    ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+        content: Text('Ajout de photos fermé : plus de 7 jours après la soirée.')));
+    return;
+  }
   final c = cloud;
   if (c == null) return;
   final room = kMaxPhotosPerParty - party.photoCount;
@@ -310,3 +501,6 @@ class _CloudPhotoViewerState extends State<CloudPhotoViewer> {
     );
   }
 }
+
+/// Les photos d'une soirée, pour la page d'archive.
+Widget partyPhotos(Party p) => _PartyAlbum(party: p, initiallyOpen: true);

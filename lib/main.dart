@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'app_state.dart';
@@ -13,6 +14,9 @@ import 'screens/party_screen.dart';
 import 'theme/app_theme.dart';
 import 'theme/motion.dart';
 import 'widgets.dart';
+
+/// true une fois Firebase démarré.
+bool cloudReady = false;
 
 final GlobalKey<NavigatorState> navigatorKey = GlobalKey<NavigatorState>();
 
@@ -33,6 +37,7 @@ Future<void> main() async {
   if (kUseFirebase) {
     try {
       await initFirebase();
+      cloudReady = true;
       appState.listenAuth();
     } catch (e) {
       // Pas de réseau / Firebase mal configuré : l'appli démarre quand même en mode local.
@@ -109,7 +114,16 @@ class _GateState extends State<_Gate> {
       // Bulle d'information (mises à jour, changements, infos) : une fois par annonce.
       if (!mounted) return;
       await maybeShowAnnouncement(context);
+      if (mounted && kUseFirebase && cloudReady) _announcements = watchAnnouncements(context);
     });
+  }
+
+  StreamSubscription<dynamic>? _announcements;
+
+  @override
+  void dispose() {
+    _announcements?.cancel();
+    super.dispose();
   }
 
   @override

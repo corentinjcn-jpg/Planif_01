@@ -120,7 +120,7 @@ class PartyCard extends StatelessWidget {
     final people = party.maxPeople == null
         ? '${party.members.length} · illimité'
         : '${party.members.length}/${party.maxPeople}';
-    final canSee = party.isMember(meId) ? party.canSeeLocation(meId) : !party.locationHidden;
+    final canSee = party.isMember(meId) ? party.canSeeLocation(meId) : !party.isLocationHidden;
     final place = canSee
         ? (party.address.isEmpty ? 'Lieu à définir' : party.address)
         : 'Lieu masqué';
@@ -138,11 +138,6 @@ class PartyCard extends StatelessWidget {
             Row(
               children: [
                 Expanded(child: Text(party.name, style: tt.titleMedium?.copyWith(fontSize: 18))),
-                if (appState.unreadChat(party) > 0)
-                  Padding(
-                    padding: const EdgeInsets.only(right: 6),
-                    child: CountBadge(appState.unreadChat(party)),
-                  ),
                 if (party.surprise) const _Badge('Surprise'),
                 if (party.visibility == PartyVisibility.public) const _Badge('Publique'),
                 if (party.isPast) const _Badge('Terminée'),

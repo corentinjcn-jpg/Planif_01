@@ -52,6 +52,7 @@ Map<String, dynamic> encodeParty(Party p) {
     'mx': p.maxPeople,
     'vis': p.visibility.index,
     'lh': p.locationHidden,
+    'lu': p.hiddenUntil?.millisecondsSinceEpoch,
     'pm': p.playlistMode.index,
     'tv': p.thresholdVotes,
     'pv': p.playlistVisible,
@@ -102,6 +103,8 @@ void applyParty(Party p, Map<String, dynamic> m) {
   p.maxPeople = (m['mx'] as num?)?.toInt();
   p.visibility = (m['vis'] == 1) ? PartyVisibility.public : PartyVisibility.private;
   p.locationHidden = m['lh'] == true;
+  final lu = (m['lu'] as num?)?.toInt();
+  p.hiddenUntil = lu == null ? null : DateTime.fromMillisecondsSinceEpoch(lu);
   final pm = (m['pm'] as num?)?.toInt() ?? PlaylistMode.organizer.index;
   p.playlistMode = PlaylistMode.values[pm.clamp(0, PlaylistMode.values.length - 1).toInt()];
   p.thresholdVotes = (m['tv'] as num?)?.toInt() ?? 5;

@@ -65,8 +65,9 @@ class CountBadge extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      constraints: const BoxConstraints(minWidth: 22, minHeight: 22),
+    return Center(widthFactor: 1, heightFactor: 1, child: Container(
+      height: 20,
+      constraints: const BoxConstraints(minWidth: 20),
       padding: const EdgeInsets.symmetric(horizontal: 5),
       alignment: Alignment.center,
       decoration: BoxDecoration(
@@ -83,6 +84,6 @@ class CountBadge extends StatelessWidget {
           height: 1.1,
         ),
       ),
-    );
+    ));
   }
 }

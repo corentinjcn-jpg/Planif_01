@@ -16,7 +16,7 @@ publish_to: 'none' # Remove this line if you wish to publish to pub.dev
 # https://developer.apple.com/library/archive/documentation/General/Reference/InfoPlistKeyReference/Articles/CoreFoundationKeys.html
 # In Windows, build-name is used as the major, minor, and patch parts
 # of the product and file versions while build-number is used as the build suffix.
-version: 3.5.0+13
+version: 3.7.0+20
 
 environment:
   sdk: ^3.14.0
@@ -42,7 +42,6 @@ dependencies:
   shared_preferences: any
   # v3.1.01 : ouvrir le lien Soundiiz dans le navigateur
   url_launcher: any
-  webview_flutter: ^4.10.0
 
   # --- Firebase (offre gratuite « Spark ») : voir GUIDE_FIREBASE.md ---
   # Pas de numéro de version figé : `flutter pub get` prend la dernière compatible.
@@ -57,7 +56,13 @@ dependencies:
   app_links: ^6.3.2
   # Choix des photos (avec réduction + compression) et petit traitement d'image
   image_picker: any
+  geolocator: any
+  record: any
+  audioplayers: any
+  path_provider: any
   image: any
+  # v3.7 : enregistrer les albums dans les photos du téléphone
+  gal: ^2.2.0
   # v3.4.2 : scanner le QR code d'une soirée
   mobile_scanner: ^7.0.0
 

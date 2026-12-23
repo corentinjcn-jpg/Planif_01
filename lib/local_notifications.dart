@@ -24,6 +24,7 @@ class LocalNotificationService implements NotificationService {
 
   static const _social = NotificationDetails(
     android: AndroidNotificationDetails(
+      icon: '@drawable/ic_stat',
       'planif_social',
       'Amis et invitations',
       channelDescription: 'Demandes d\'ami, réponses et invitations à une soirée',
@@ -35,6 +36,7 @@ class LocalNotificationService implements NotificationService {
 
   static const _chat = NotificationDetails(
     android: AndroidNotificationDetails(
+      icon: '@drawable/ic_stat',
       'planif_chat',
       'Messages des soirées',
       channelDescription: 'Nouveaux messages (une notification par soirée)',
@@ -47,6 +49,7 @@ class LocalNotificationService implements NotificationService {
 
   static const _reminders = NotificationDetails(
     android: AndroidNotificationDetails(
+      icon: '@drawable/ic_stat',
       'planif_reminders',
       'Rappels de soirée',
       channelDescription: 'Rappels avant la soirée, à ramener quelque chose, noter la soirée',
@@ -63,7 +66,7 @@ class LocalNotificationService implements NotificationService {
     if (kIsWeb || (p != TargetPlatform.android && p != TargetPlatform.iOS)) return;
     tzdata.initializeTimeZones();
     const settings = InitializationSettings(
-      android: AndroidInitializationSettings('@mipmap/ic_launcher'),
+      android: AndroidInitializationSettings('@drawable/ic_stat'),
       iOS: DarwinInitializationSettings(),
     );
     await _plugin.initialize(

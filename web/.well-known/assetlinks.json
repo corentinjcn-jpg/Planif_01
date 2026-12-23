@@ -4,7 +4,9 @@
     "target": {
       "namespace": "android_app",
       "package_name": "com.example.soiree_app",
-      "sha256_cert_fingerprints": ["REMPLACE:PAR:LE:SHA256:DE:TA:CLE:DE:SIGNATURE"]
+      "sha256_cert_fingerprints": [
+        "DA:23:0E:8F:33:66:20:05:F3:4E:1E:DE:26:F7:66:6F:6A:0E:DC:63:D0:04:FE:E5:B9:C8:95:8E:68:0D:F0:30"
+      ]
     }
   }
 ]

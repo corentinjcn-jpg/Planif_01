@@ -10,6 +10,7 @@ import '../widgets.dart';
 import 'create_party_screen.dart';
 import 'party_screen.dart';
 import 'scan_screen.dart';
+import '../nearby.dart';
 
 /// Onglet « Rejoindre » (loupe) : code ou lien d'invitation, puis la liste
 /// des soirées publiques que tout le monde peut rejoindre.
@@ -113,14 +114,19 @@ class _JoinViewState extends State<JoinView> {
           ]),
         ),
         const SizedBox(height: 8),
-        if (list.isEmpty)
-          Padding(
-            padding: const EdgeInsets.all(24),
-            child: Text('Rien de public pour le moment.',
-                style: tt.bodyMedium?.copyWith(color: AppColors.muted)),
-          ),
-        for (var i = 0; i < list.length; i++)
-          Reveal(index: i + 1, child: _PublicParty(party: list[i])),
+        NearbyFilter(
+          parties: list,
+          builder: (near) => Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            if (near.isEmpty)
+              Padding(
+                padding: const EdgeInsets.all(24),
+                child: Text('Rien de public pour le moment dans ce rayon.',
+                    style: tt.bodyMedium?.copyWith(color: AppColors.muted)),
+              ),
+            for (var i = 0; i < near.length; i++)
+              Reveal(index: i + 1, child: _PublicParty(party: near[i])),
+          ]),
+        ),
       ],
     );
   }

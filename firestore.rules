@@ -49,6 +49,13 @@ service cloud.firestore {
       }
 
       // Photos : miniature + image complète (séparées pour économiser les lectures).
+      match /audio/{id} {
+        allow read, create, delete: if isMember(pid);
+      }
+      match /typing/{uid} {
+        allow read: if isMember(pid);
+        allow write: if isMember(pid) && request.auth.uid == uid;
+      }
       match /photos/{id} {
         allow read: if isMember(pid);
         allow create: if isMember(pid) && request.resource.data.u == request.auth.uid;
@@ -111,9 +118,20 @@ service cloud.firestore {
 
     // Annonce affichée au lancement de l'appli (meta/announcement) : lecture pour tous,
     // écriture uniquement depuis la console Firebase.
+    match /users/{uid}/private/{d} {
+      allow read, write: if signedIn() && request.auth.uid == uid;
+    }
+
     match /meta/{doc} {
       allow read: if true;
       allow write: if false;
+    }
+
+    // Pop-up envoyé à tous : écrit uniquement par le compte administrateur.
+    match /meta/announcement {
+      allow write: if signedIn() &&
+        request.auth.token.email == 'corentin.jcn@gmail.com' &&
+        request.auth.token.email_verified == true;
     }
 
     // Code d'invitation -> identifiant de soirée. On peut LIRE un code qu'on connaît,

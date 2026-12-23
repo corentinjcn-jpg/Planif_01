@@ -182,6 +182,8 @@ class _HomeScreenState extends State<HomeScreen> {
         ScaffoldMessenger.of(ctx)
           ..hideCurrentSnackBar()
           ..showSnackBar(SnackBar(
+            duration: const Duration(seconds: 3),
+            persist: false,
             content: Text('« ${p.name} » archivée de ton côté (Profil › Archive)'),
             action: SnackBarAction(label: 'Annuler', onPressed: () => appState.unarchive(p)),
           ));
@@ -209,7 +211,7 @@ class _HomeScreenState extends State<HomeScreen> {
               stops: [0, 0.86, 1],
             ).createShader(r),
             child: ListView(
-            padding: const EdgeInsets.only(top: 14, bottom: 36),
+            padding: const EdgeInsets.only(top: 4, bottom: 72),
             children: [
               if (list.isEmpty)
                 const Padding(
@@ -218,13 +220,6 @@ class _HomeScreenState extends State<HomeScreen> {
                       'Aucune soirée pour l\'instant.\nCrée-en une avec le « + » ou rejoins-en une avec la loupe !',
                       textAlign: TextAlign.center,
                       style: TextStyle(color: AppColors.muted)),
-                ),
-              if (list.any((p) => p.isPast))
-                const Padding(
-                  padding: EdgeInsets.fromLTRB(22, 0, 22, 4),
-                  child: Text(
-                      'Soirée terminée : glisse la carte à gauche ou à droite pour l\'archiver (archivage automatique après 7 jours). Ça ne concerne que toi.',
-                      style: TextStyle(color: AppColors.muted, fontSize: 12)),
                 ),
               for (var i = 0; i < list.length; i++)
                 Reveal(index: i, child: _swipeCard(ctx, list[i])),
@@ -257,8 +252,8 @@ class _HomeScreenState extends State<HomeScreen> {
           child: const Reveal(
             index: 2,
             child: SizedBox(
-              height: 125,
-              width: 160,
+              height: 180,
+              width: 230,
               child: AlbumSection(),
             ),
           ),

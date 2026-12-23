@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import '../address_api.dart';
 import '../app_state.dart';
 import '../catalog.dart';
+import '../hide_address.dart';
 import '../item_editor.dart';
 import '../models.dart';
 import '../suggest_field.dart';
@@ -27,6 +28,8 @@ class _CreatePartyScreenState extends State<CreatePartyScreen> {
   final _address = TextEditingController();
   final _itemCtrl = TextEditingController();
   final _nameFocus = FocusNode();
+  // Garde la page (et son défilement) quand on ajoute ou retire l'habillage d'un thème.
+  final _pageKey = GlobalKey();
   late DateTime _date = _atHour(_nextSaturday(), 21);
 
   PartyVisibility _visibility = PartyVisibility.private;
@@ -35,6 +38,7 @@ class _CreatePartyScreenState extends State<CreatePartyScreen> {
   bool _unlimited = true;
   int _max = 20;
   bool _hideAddress = false;
+  DateTime? _hiddenUntil; // null = jusqu'à ce que je l'enlève
   PlaylistMode _mode = PlaylistMode.organizer;
   int _threshold = 5;
   bool _playlistVisible = true;
@@ -163,6 +167,7 @@ class _CreatePartyScreenState extends State<CreatePartyScreen> {
     _setText(_address, p.address);
     setState(() {
       _hideAddress = p.locationHidden;
+      _hiddenUntil = null;
       _surprise = p.surprise;
       _theme = p.themeId;
       _visibility = p.visibility;
@@ -259,7 +264,8 @@ class _CreatePartyScreenState extends State<CreatePartyScreen> {
       surprise: _surprise,
       themeId: _theme,
       maxPeople: _unlimited ? null : _max,
-      locationHidden: _hideAddress && addr.isNotEmpty,
+      locationHidden: _hideAddress,
+      hiddenUntil: _hideAddress ? _hiddenUntil : null,
       playlistMode: _mode,
       thresholdVotes: _threshold,
       playlistVisible: _playlistVisible,
@@ -281,7 +287,8 @@ class _CreatePartyScreenState extends State<CreatePartyScreen> {
     final keyboard = MediaQuery.viewInsetsOf(context).bottom > 0;
     // Le thème choisi s'applique tout de suite à cet écran (aperçu en direct).
     final pal = paletteOf(_theme);
-    return pal == null ? _scaffold(keyboard) : PartyThemed(palette: pal, child: _scaffold(keyboard));
+    final page = KeyedSubtree(key: _pageKey, child: _scaffold(keyboard));
+    return pal == null ? page : PartyThemed(palette: pal, child: page);
   }
 
   Widget _scaffold(bool keyboard) {
@@ -367,7 +374,7 @@ class _CreatePartyScreenState extends State<CreatePartyScreen> {
                   Wrap(spacing: 14, runSpacing: 4, children: [
                     _mini(Icons.calendar_today_outlined, fmtDateTime(_date)),
                     _mini(Icons.group_outlined, people),
-                    _mini(_hideAddress && addr.isNotEmpty ? Icons.lock_outline : Icons.place_outlined,
+                    _mini(_hideAddress ? Icons.lock_outline : Icons.place_outlined,
                         addr.isEmpty ? 'Lieu à définir' : addr),
                   ]),
                 ],
@@ -653,9 +660,25 @@ class _CreatePartyScreenState extends State<CreatePartyScreen> {
           SwitchListTile(
             contentPadding: EdgeInsets.zero,
             title: const Text('Masquer l\'adresse'),
-            subtitle: const Text('Les invités peuvent la demander à l\'organisateur'),
+            subtitle: Text(_hideAddress && _hiddenUntil != null
+                ? 'Masquée jusqu\'au ${fmtDateTime(_hiddenUntil!)}'
+                : 'Les invités peuvent la demander à l\'organisateur'),
             value: _hideAddress,
-            onChanged: (v) => setState(() => _hideAddress = v),
+            onChanged: (v) async {
+              if (!v) {
+                setState(() {
+                  _hideAddress = false;
+                  _hiddenUntil = null;
+                });
+                return;
+              }
+              final choice = await askHideAddress(context);
+              if (choice == null || !mounted) return;
+              setState(() {
+                _hideAddress = true;
+                _hiddenUntil = choice.until;
+              });
+            },
           ),
         ],
       ),

@@ -1,0 +1,67 @@
+planif_appv3.6.5
+- Export : Soundiiz ouvert dans Chrome Custom Tabs / Safari intégré (plus de WebView).
+- Export en deux étapes : préparer le lien, puis « Ouvrir Soundiiz ».
+- Dépendance webview_flutter retirée.
+- lib/firebase_options.dart : remplacé le fichier temporaire par celui de la racine.
+
+---
+planif_appv3.6.4
+- Invitation acceptée : page de bienvenue puis page de la soirée.
+- Pastille de notification ronde ; pastille retirée des cartes de soirée.
+- Animation « quelqu'un écrit ».
+- Bulles plus petites et ajustées au texte ; messages vocaux (60 s).
+- INSTRUCTIONS_IA.md : pop-up à mettre à jour à chaque version.
+- Pop-up mis à jour. Règles Firebase à republier.
+
+---
+planif_appv3.6.3
+- Archives : retour au système de cartes.
+- Album : toucher une soirée ouvre une page avec toutes ses photos.
+- Point rouge sur les fils de discussion non lus.
+- Soirées publiques : curseur de rayon de 1 à 300 km.
+- Demandes d'ami acceptées/refusées retirées après 24 h.
+
+---
+planif_appv3.6.2
+- Albums : aucune soirée ne s'ouvre toute seule.
+- Archive : ouvre une nouvelle page avec les photos (toucher pour agrandir).
+- Modification du lieu avec propositions d'adresses.
+- Bouton « Demander l'adresse » agrandi de 20 %.
+- Boutons d'invitation de même taille, « Copier le lien » centré en dessous.
+
+---
+planif_appv3.6.1
+- Règles Firebase complétées (à publier).
+- Notifications et surnoms sauvegardés sur le compte ; 10 notifications maximum.
+- Message d'archivage : 3 secondes.
+- Modification en touchant date, heure, lieu, personnes (boutons retirés).
+- Ajout de photos limité à 7 jours après la soirée.
+- Bouton Album +20 %, bouton « Demander l'adresse » réduit.
+- Pop-up des nouveautés mis à jour.
+
+RESTE A FAIRE
+- Archive ouverte en nouvelle page avec photos en grand.
+- Point rouge sur les fils de discussion.
+- Rayon 1 à 300 km des soirées publiques.
+- Demandes acceptées/refusées retirées de l'onglet Amis après 24 h.
+
+---
+planif_appv3.6.0
+
+FAIT
+- Chat : date affichée à chaque changement de jour.
+- Notification après son propre message : corrigée.
+- Icône de notification : logo à la place du carré blanc.
+- Organisateur : modification date/heure (toucher la date), lieu, nombre de personnes.
+- Archives : nom de l'organisateur à côté du nom de la soirée.
+- Accueil : phrase d'archivage supprimée, soirées remontées, marge en bas, titre Album agrandi.
+
+RESTE A FAIRE
+- Photos dans les archives pendant 7 jours.
+- Archive ouverte en nouvelle page, photos en grand.
+- Point rouge sur les fils de discussion.
+- Rayon 1 à 300 km des soirées publiques.
+- Sauvegarde des photos de profil et surnoms.
+- Demandes d'ami effacées après 24 h (onglet Amis).
+- Bouton Album entier +20 %.
+- Bouton « Demander l'adresse » plus petit.

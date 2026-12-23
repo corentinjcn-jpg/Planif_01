@@ -7,6 +7,7 @@ import '../profile_photo.dart';
 import '../theme/app_theme.dart';
 import '../utils.dart';
 import '../widgets.dart';
+import 'admin_card.dart';
 import 'archive_screen.dart';
 import 'home_sections.dart';
 
@@ -140,6 +141,10 @@ class ProfileView extends StatelessWidget {
         if (kUseFirebase) ...[
           const SizedBox(height: 20),
           const _AccountCard(),
+          if (appState.signedIn && appState.email.toLowerCase() == kAdminEmail) ...[
+            const SizedBox(height: 14),
+            const AdminCard(),
+          ],
         ],
         const SizedBox(height: 20),
         const Glass(child: SizedBox(width: double.infinity, child: FriendsSection())),

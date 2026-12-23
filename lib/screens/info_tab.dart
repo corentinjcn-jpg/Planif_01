@@ -1,6 +1,10 @@
+import '../hide_address.dart';
+import '../catalog.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:qr_flutter/qr_flutter.dart';
+import '../address_api.dart';
+import '../suggest_field.dart';
 import '../app_state.dart';
 import '../cloud/cloud.dart';
 import '../invite.dart';
@@ -70,6 +74,67 @@ class InfoTab extends StatelessWidget {
     );
   }
 
+  Future<String?> _editAddress(BuildContext context) {
+    final ctrl = TextEditingController(text: party.address);
+    return showDialog<String>(
+      context: context,
+      builder: (d) => AlertDialog(
+        title: const Text('Lieu'),
+        content: SizedBox(
+          width: 420,
+          height: 360,
+          child: Align(
+            alignment: Alignment.topCenter,
+            child: SingleChildScrollView(
+              child: SuggestField(
+                controller: ctrl,
+                label: 'Lieu',
+                hint: 'Adresse, ville ou nom du lieu',
+                icon: Icons.place_outlined,
+                autofocus: true,
+                capitalization: TextCapitalization.words,
+                debounce: const Duration(milliseconds: 350),
+                suggest: _suggestPlaces,
+                onPicked: (_) {},
+              ),
+            ),
+          ),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(d), child: const Text('Annuler')),
+          FilledButton(onPressed: () => Navigator.pop(d, ctrl.text.trim()), child: const Text('Enregistrer')),
+        ],
+      ),
+    );
+  }
+
+  Future<List<Suggestion>> _suggestPlaces(String q) async {
+    final fq = fold(q.trim());
+    final past = <String>{
+      for (final p in appState.parties)
+        if (p.isMember(appState.me.id) && p.address.trim().isNotEmpty) p.address.trim()
+    };
+    final out = <Suggestion>[
+      for (final a in past)
+        if (fq.isEmpty || fold(a).contains(fq)) Suggestion(a, icon: Icons.history, subtitle: 'Déjà utilisé'),
+    ];
+    if (fq.length >= 3) {
+      for (final a in await fetchAddresses(q)) {
+        if (out.every((s) => fold(s.label) != fold(a))) out.add(Suggestion(a, icon: Icons.place_outlined));
+      }
+    }
+    return out;
+  }
+
+  Future<void> _editDate(BuildContext context) async {
+    final d = await showDatePicker(context: context, initialDate: party.date, firstDate: DateTime(2020), lastDate: DateTime(2100));
+    if (d == null || !context.mounted) return;
+    final t = await showTimePicker(context: context, initialTime: TimeOfDay.fromDateTime(party.date));
+    if (t == null) return;
+    party.date = DateTime(d.year, d.month, d.day, t.hour, t.minute);
+    appState.updateParty();
+  }
+
   @override
   Widget build(BuildContext context) {
     final me = appState.me.id;
@@ -89,9 +154,17 @@ class InfoTab extends StatelessWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                _line(Icons.event, fmtDate(party.date), tt.titleMedium),
-                _line(Icons.schedule, fmtTime(party.date), tt.titleMedium),
-                _line(Icons.people, '$people personne(s)', tt.titleMedium),
+                InkWell(
+                  onTap: isAdmin ? () => _editDate(context) : null,
+                  child: _line(Icons.event, fmtDate(party.date), tt.titleMedium)),
+                InkWell(onTap: isAdmin ? () => _editDate(context) : null, child: _line(Icons.schedule, fmtTime(party.date), tt.titleMedium)),
+                InkWell(
+                    onTap: isAdmin ? () async {
+                      final v = await promptText(context, 'Nombre de personnes (0 = illimité)', initial: '${party.maxPeople ?? 0}');
+                      final n = int.tryParse(v ?? '');
+                      if (n != null && n >= 0) { party.maxPeople = n == 0 ? null : n; appState.updateParty(); }
+                    } : null,
+                    child: _line(Icons.people, '$people personne(s)', tt.titleMedium)),
                 const SizedBox(height: 4),
                 _locationBlock(context, me, tt),
               ],
@@ -140,24 +213,30 @@ class InfoTab extends StatelessWidget {
                 const SizedBox(height: 8),
                 SelectableText('Code : ${party.code}', style: tt.titleMedium),
                 const SizedBox(height: 8),
-                Wrap(
-                  spacing: 8,
-                  children: [
-                    OutlinedButton.icon(
+                LayoutBuilder(builder: (context, box) {
+                  final size = Size((box.maxWidth - 8) / 2, 48);
+                  Widget same(Widget b) => SizedBox.fromSize(size: size, child: b);
+                  return Column(children: [
+                    Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+                      same(OutlinedButton.icon(
                       icon: const Icon(Icons.copy),
                       label: const Text('Copier le code'),
                       onPressed: () {
                         Clipboard.setData(ClipboardData(text: party.code));
                         snack(context, 'Code copié');
                       },
-                    ),
-                    if (cloud != null && appState.friendsList.isNotEmpty)
-                      OutlinedButton.icon(
+                    )),
+                      if (cloud != null && appState.friendsList.isNotEmpty) ...[
+                        const SizedBox(width: 8),
+                        same(OutlinedButton.icon(
                         icon: const Icon(Icons.person_add_alt_1_outlined),
                         label: const Text('Inviter un ami'),
                         onPressed: () => _inviteFriends(context),
-                      ),
-                    OutlinedButton.icon(
+                      )),
+                      ],
+                    ]),
+                    const SizedBox(height: 8),
+                    same(OutlinedButton.icon(
                       icon: const Icon(Icons.link),
                       label: const Text('Copier le lien'),
                       onPressed: () {
@@ -167,9 +246,9 @@ class InfoTab extends StatelessWidget {
                                 '${inviteLink(party.code)}\n(code : ${party.code})'));
                         snack(context, 'Lien copié');
                       },
-                    ),
-                  ],
-                ),
+                    )),
+                  ]);
+                }),
               ],
             ),
           ),
@@ -224,8 +303,13 @@ class InfoTab extends StatelessWidget {
 
   Widget _locationBlock(BuildContext context, String me, TextTheme tt) {
     if (party.canSeeLocation(me)) {
-      return _line(Icons.place, party.address.isEmpty ? 'Lieu à définir' : party.address,
-          tt.titleMedium);
+      return InkWell(
+          onTap: party.isAdmin(me) ? () async {
+            final v = await _editAddress(context);
+            if (v != null) { party.address = v; appState.updateParty(); }
+          } : null,
+          child: _line(Icons.place, party.address.isEmpty ? 'Lieu à définir' : party.address,
+              tt.titleMedium));
     }
     final asked = party.locationRequests.contains(me);
     return Row(
@@ -240,6 +324,7 @@ class InfoTab extends StatelessWidget {
                   appState.requestLocation(party);
                   snack(context, 'Demande envoyée à l\'organisateur');
                 },
+          style: FilledButton.styleFrom(textStyle: const TextStyle(fontSize: 14.5)),
           child: Text(asked ? 'Demande envoyée' : 'Demander l\'adresse'),
         ),
       ],
@@ -334,9 +419,19 @@ class InfoTab extends StatelessWidget {
             SwitchListTile(
               contentPadding: EdgeInsets.zero,
               title: const Text('Masquer l\'adresse'),
-              value: party.locationHidden,
-              onChanged: (v) {
+              subtitle: party.isLocationHidden && party.hiddenUntil != null
+                  ? Text('Masquée jusqu\'au ${fmtDateTime(party.hiddenUntil!)}')
+                  : null,
+              value: party.isLocationHidden,
+              onChanged: (v) async {
+                DateTime? until;
+                if (v) {
+                  final choice = await askHideAddress(context);
+                  if (choice == null) return;
+                  until = choice.until;
+                }
                 party.locationHidden = v;
+                party.hiddenUntil = until;
                 appState.updateParty();
               },
             ),

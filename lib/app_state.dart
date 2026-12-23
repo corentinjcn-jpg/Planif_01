@@ -101,6 +101,7 @@ class AppState extends ChangeNotifier {
 
   /// Notifications que j'ai effacées (sur cet appareil).
   final Set<String> _dismissed = {};
+  bool _synced = false;
 
   /// Messages non lus : soirée -> nombre de messages déjà lus / déjà annoncés au téléphone.
   final Map<String, int> _chatSeen = {};
@@ -231,7 +232,7 @@ class AppState extends ChangeNotifier {
 
   /// Demandes que j'ai envoyées (en attente, acceptées ou refusées), les plus récentes d'abord.
   List<FriendRequest> get sentRequests =>
-      requests.where((r) => r.from == me.id).toList()
+      requests.where((r) => r.from == me.id && (r.pending || _fresh(r))).toList()
         ..sort((a, b) => (b.answeredAt ?? b.at).compareTo(a.answeredAt ?? a.at));
 
   // ---------- Notifications (clic sur le logo) ----------
@@ -282,7 +283,11 @@ class AppState extends ChangeNotifier {
       }
     }
     out.sort((a, b) => b.time.compareTo(a.time));
-    return out;
+    // 10 au maximum : les plus anciennes sont effacées pour de bon
+    if (out.length > 10) {
+      _dismissed.addAll(out.skip(10).where((n) => n.kind != InboxKind.chat).map((n) => n.id));
+    }
+    return out.take(10).toList();
   }
 
   /// Une notification compte dans la pastille tant qu'on n'a pas ouvert l'onglet
@@ -464,6 +469,20 @@ class AppState extends ChangeNotifier {
 
       loadMap(_chatSeenKey, _chatSeen);
       loadMap(_chatNotifiedKey, _chatNotified);
+      _synced = false;
+      try {
+        if (cloud != null) {
+          final m = await cloud!.loadState().timeout(const Duration(seconds: 6));
+          List<String> l(String k) => List<String>.from(m?[k] ?? const []);
+          _seen.addAll(l('seen'));
+          _notified.addAll(l('done'));
+          _dismissed.addAll(l('gone'));
+          (m?['nicks'] as Map?)?.forEach((k, v) => _nicks['$k'] = '$v');
+          _synced = true;
+        }
+      } catch (e) {
+        debugPrint('synchro : $e');
+      }
       // soirées déjà chargées avant la lecture du disque : on ne compte pas leur passé
       for (final p in parties) {
         if (p.isMember(me.id)) {
@@ -488,6 +507,10 @@ class AppState extends ChangeNotifier {
       await sp.setStringList(_dismissedKey, cap(_dismissed));
       await sp.setString(_chatSeenKey, jsonEncode(_chatSeen));
       await sp.setString(_chatNotifiedKey, jsonEncode(_chatNotified));
+      // jamais avant d'avoir relu le cloud, pour ne pas l'écraser
+      if (_synced) {
+        await cloud?.saveState({'seen': cap(_seen), 'done': cap(_notified), 'gone': cap(_dismissed), 'nicks': _nicks});
+      }
     } catch (e) {
       debugPrint('Amis : $e');
     }
@@ -817,6 +840,7 @@ class AppState extends ChangeNotifier {
     int? maxPeople,
     PartyVisibility visibility = PartyVisibility.private,
     bool locationHidden = false,
+    DateTime? hiddenUntil,
     PlaylistMode playlistMode = PlaylistMode.organizer,
     int thresholdVotes = 5,
     bool playlistVisible = true,
@@ -833,6 +857,7 @@ class AppState extends ChangeNotifier {
       maxPeople: maxPeople,
       visibility: visibility,
       locationHidden: locationHidden,
+      hiddenUntil: hiddenUntil,
       playlistMode: playlistMode,
       thresholdVotes: thresholdVotes,
       playlistVisible: playlistVisible,
@@ -970,11 +995,12 @@ class AppState extends ChangeNotifier {
     if (msg.isEmpty) return;
     final c = cloud;
     if (c != null) {
+      final before = p.chatCount;
       // Firebase : le message part dans Firestore, l'écran le reçoit en direct.
       c.sendMessage(p.id, t.id, msg).catchError((Object e) => debugPrint('message : $e'));
       // mon propre message n'est pas « non lu » pour moi
       final seen = _chatSeen[p.id];
-      if (seen != null && seen >= p.chatCount) {
+      if (seen != null && seen >= before) {
         _chatSeen[p.id] = seen + 1;
         _chatNotified[p.id] = seen + 1;
       }

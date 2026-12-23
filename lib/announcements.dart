@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -84,3 +85,29 @@ Future<void> maybeShowAnnouncement(BuildContext context) async {
     ),
   );
 }
+
+DocumentReference<Map<String, dynamic>> get _doc =>
+    FirebaseFirestore.instance.collection('meta').doc('announcement');
+
+/// Appli déjà ouverte : affiche tout de suite un nouveau pop-up envoyé par l'admin.
+StreamSubscription<dynamic> watchAnnouncements(BuildContext context) {
+  var busy = false; // évite deux fenêtres si Firestore prévient deux fois
+  return _doc.snapshots().listen((d) async {
+    if (busy || d.data()?['active'] != true || !context.mounted) return;
+    busy = true;
+    try {
+      await maybeShowAnnouncement(context);
+    } finally {
+      busy = false;
+    }
+  }, onError: (Object e) => debugPrint('annonce : $e'));
+}
+
+/// Réservé à l'admin (vérifié par firestore.rules).
+Future<void> sendAnnouncement(String title, String body) async {
+  final id = 'admin-${DateTime.now().millisecondsSinceEpoch}';
+  await _markSeen(id); // pas de pop-up sur l'appareil qui l'envoie
+  await _doc.set({'active': true, 'id': id, 'title': title, 'body': body, 'button': 'OK'});
+}
+
+Future<void> removeAnnouncement() => _doc.set({'active': false});
