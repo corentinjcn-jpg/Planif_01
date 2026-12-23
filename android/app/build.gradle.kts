@@ -58,14 +58,16 @@ android {
         }
     }
 
-    buildTypes {
+      buildTypes {
         release {
-            // Clé de publication si elle est fournie, sinon clé de debug (tests seulement :
-            // un APK signé en debug ne pourra pas être mis à jour par une autre version).
+            // ... tes commentaires
             signingConfig = if (releaseStoreFile != null)
                 signingConfigs.getByName("release")
             else
                 signingConfigs.getByName("debug")
+
+            isMinifyEnabled = false
+            isShrinkResources = false
         }
     }
 }
