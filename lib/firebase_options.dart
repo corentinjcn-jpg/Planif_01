@@ -60,7 +60,6 @@ class DefaultFirebaseOptions {
     projectId: 'planif-806ff',
     storageBucket: 'planif-806ff.firebasestorage.app',
   );
-
   static const FirebaseOptions ios = FirebaseOptions(
     apiKey: 'AIzaSyC6cu0Ncokb5hvDemXH6s5Xo5SW8MH6FKY',
     appId: '1:552843458832:ios:72fddc81cf2f85a7234d95',
